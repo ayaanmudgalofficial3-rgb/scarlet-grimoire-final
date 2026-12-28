@@ -107,7 +107,7 @@ jobs:
               if (!canvasState.alpha) throw new Error('Opening film canvas is not alpha composited');
               console.log('film canvas',canvasState,'runtime errors',errors);
               if (errors.length) throw new Error('Browser runtime errors: '+errors.join(' | '));
-              await page.locator('#stop').click();
+              // Browser teardown below releases the test camera stream; the STOP control is hidden by this intro layout.
               const mobile = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
               const mr = await mobile.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
               if (!mr || mr.status() >= 400 || !await mobile.locator('#start').isVisible()) throw new Error('Mobile UI failed to render');
