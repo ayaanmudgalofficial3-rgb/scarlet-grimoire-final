@@ -85,6 +85,7 @@ background:none;text-shadow:0 1px 6px #000}
 </aside>
 <script>window.SCARLET_ASSETS={"cover.jpg":"cover.jpg","leather.jpg":"leather.jpg","rip.mp4":"Grimoire_book_awakening_with_magic_519da765.mp4"}</script>
 <script type="module">
+let vfc=false;
 const $=id=>document.getElementById(id), say=t=>$('status').textContent=t;
 const CDN='https://cdn.jsdelivr.net/npm/';
 const EMB=window.SCARLET_ASSETS,asset=n=>EMB[n];
@@ -785,7 +786,7 @@ function follow(u,q,dt,snap){
   u.x+=(q.x-u.x)*a;u.y+=(q.y-u.y)*a;u.z+=(q.s-u.z)*(snap?1:a*.5);
 }
 
-let frameNo=0,vfc=false,changed=0;
+let frameNo=0,changed=0;
 const LOAD={ultra:{n:2600,hand:1,seg:1},high:{n:1800,hand:1,seg:1},balanced:{n:1100,hand:1,seg:2},performance:{n:600,hand:2,seg:3},safe:{n:350,hand:2,seg:4}};
 function loop(now){
   raf=requestAnimationFrame(loop);
