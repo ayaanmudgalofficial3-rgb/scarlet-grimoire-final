@@ -795,65 +795,97 @@ float ord(vec2 u){return floor((abs(u.x-.5)*1.5+abs(u.y-.55)*.5)*11.)/11.;}`;
 // Texture anchor: the lower tips of the centre piece sit on the forehead.
 const CROP={x:.16,y:.035,w:.62,h:.73},AY=.43,RATIO=(1400*CROP.h)/(2048*CROP.w),bend=x=>-x*x*.9;
 function createCrown(THREE,url){
+  // The reference video is used for silhouette/design only. Render a native,
+  // transparent particle crown; never place video pixels or a keyed rectangle on the face.
   const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(0,1,1,0,-10,10),rig=new THREE.Group();
-  cam.position.set(0,0,5);cam.lookAt(0,0,0);scene.add(rig);rig.visible=false;
-  const u={map:{value:null},t:{value:0},b:{value:0},g:{value:0},px:{value:3}};
-  const blend={transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,side:THREE.DoubleSide};
-  const clip=document.createElement('video');
-  clip.muted=true;clip.playsInline=true;clip.loop=true;clip.preload='auto';clip.setAttribute('playsinline','');clip.setAttribute('webkit-playsinline','');clip.src=url;clip.load();
-  let playPending=false;
-  const playClip=()=>{if(disposed||playPending||!clip.paused)return;playPending=true;const p=clip.play();if(p&&p.then)p.then(()=>{playPending=false;}).catch(()=>{playPending=false;});else playPending=false;};
-  const texture=new THREE.VideoTexture(clip);texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;
-  u.map.value=texture;
-  const RATIO=(768*.72)/(1344*.84);
-  const crownMat=new THREE.ShaderMaterial({...blend,uniforms:u,
-    vertexShader:'varying vec2 v;void main(){v=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'uniform sampler2D map;uniform float b,g,t;varying vec2 v;void main(){vec2 uv=vec2(.08+v.x*.84,.16+v.y*.72);vec3 s=texture2D(map,uv).rgb;float lum=max(s.r,max(s.g,s.b));float a=smoothstep(.002,.055,lum)*b*(1.-g);vec3 c=vec3(s.r*1.8,s.g*.28,s.b*.32)*1.45;c*=.94+.06*sin(t*5.+v.y*14.);gl_FragColor=vec4(c*a,a);}'});
-  const crownMesh=new THREE.Mesh(new THREE.PlaneGeometry(1,RATIO),crownMat);
-  crownMesh.frustumCulled=false;crownMesh.renderOrder=10;rig.add(crownMesh);
-  const glowMat=new THREE.ShaderMaterial({...blend,blending:THREE.AdditiveBlending,uniforms:{a:{value:0}},
+  cam.position.set(0,0,5);cam.lookAt(0,0,0);scene.add(rig);
+  const uniforms={t:{value:0},build:{value:0},fade:{value:0},px:{value:3}};
+  const additive={transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending};
+  const points=[];
+  const bez=(a,b,c,d,t)=>{const s=1-t;return [a[0]*s*s*s+3*b[0]*s*s*t+3*c[0]*s*t*t+d[0]*t*t*t,a[1]*s*s*s+3*b[1]*s*s*t+3*c[1]*s*t*t+d[1]*t*t*t];};
+  const curve=(a,b,c,d,n=80)=>{for(let i=0;i<n;i++){const p=bez(a,b,c,d,i/(n-1));points.push([p[0],p[1],(Math.random()-.5)*.035,1]);}};
+  // Mirrored swept wings, pointed outer ends, central crest and fine filigree veins.
+  for(const s of [-1,1]){
+    const m=p=>[p[0]*s,p[1]];
+    curve(m([0,-.10]),m([.10,.03]),m([.28,.53]),m([.49,.40]),100);
+    curve(m([.49,.40]),m([.43,.14]),m([.31,-.17]),m([.22,-.30]),85);
+    curve(m([.22,-.30]),m([.16,-.08]),m([.08,.05]),m([0,.16]),70);
+    for(let j=0;j<9;j++){
+      const x=.035+j*.025,y=.035+Math.sin(j/9*Math.PI)*.25;
+      curve(m([.015,.015]),m([x*.6,y*.6]),m([x*1.25,y+.07]),m([.20+j*.031,.35-j*.015]),22);
+    }
+    curve(m([.035,-.02]),m([.13,-.04]),m([.18,-.19]),m([.22,-.30]),34);
+  }
+  curve([-.12,.08],[-.07,.20],[.07,.20],[.12,.08],44);
+  // Sparse luminous dust inside each wing, with a soft smoke halo around the silhouette.
+  for(let i=0;i<850;i++){
+    const s=Math.random()<.5?-1:1,x=.035+Math.random()*.43,t=x/.49;
+    const top=.40*Math.sin(Math.min(1,t)*Math.PI*.82)+.025;
+    const bottom=-.28*Math.pow(t,1.55)+.035;
+    const y=bottom+Math.random()*Math.max(.012,top-bottom);
+    if(Math.random()<.24+.76*Math.sin(Math.PI*t))points.push([s*x,y,(Math.random()-.5)*.12,.15+Math.random()*.55]);
+  }
+  for(let i=0;i<280;i++){
+    const s=Math.random()<.5?-1:1;
+    points.push([s*(.12+Math.random()*.48),-.13+Math.random()*.58,(Math.random()-.5)*.20,.08+Math.random()*.18]);
+  }
+  const count=points.length,pos=new Float32Array(count*3),seed=new Float32Array(count*4);
+  for(let i=0;i<count;i++){pos.set(points[i].slice(0,3),i*3);seed.set([Math.random(),Math.random(),Math.random(),points[i][3]],i*4);}
+  const geo=new THREE.BufferGeometry();
+  geo.setAttribute('target',new THREE.BufferAttribute(pos,3));geo.setAttribute('seed',new THREE.BufferAttribute(seed,4));
+  const mat=new THREE.ShaderMaterial({...additive,uniforms,
+    vertexShader:`attribute vec3 target;attribute vec4 seed;uniform float t,build,fade,px;varying float alpha;varying float kind;
+      void main(){
+        float order=clamp(length(target.xy)*1.35+seed.x*.12,0.,1.);
+        float form=smoothstep(order-.18,order+.06,build);
+        float flicker=.78+.22*sin(t*4.2+seed.y*44.);
+        vec3 p=target*form;
+        float loose=(1.-form)*.12+seed.z*.025;
+        p.xy+=vec2(sin(t*1.7+seed.x*24.),cos(t*1.4+seed.y*27.))*loose;
+        p+=vec3(sin(t*2.+seed.x*19.),cos(t*1.6+seed.y*17.),sin(t+seed.z*23.))*.012;
+        alpha=(.5+seed.w*.5)*flicker*fade*(.18+.82*form);kind=seed.w;
+        vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
+        gl_PointSize=px*(.8+seed.w*1.8);
+      }`,
+    fragmentShader:`varying float alpha;varying float kind;void main(){
+      float d=length(gl_PointCoord-.5)*2.;float core=exp(-d*d*8.);float halo=exp(-d*d*2.1);
+      vec3 red=mix(vec3(1.,.018,.075),vec3(1.,.19,.28),kind);
+      float a=alpha*(core*.82+halo*.22);gl_FragColor=vec4(red*a,a);
+    }`});
+  const particles=new THREE.Points(geo,mat);particles.frustumCulled=false;particles.renderOrder=10;rig.add(particles);
+  const eyes=[0,1].map(()=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.ShaderMaterial({...additive,uniforms:{a:{value:0}},
     vertexShader:'varying vec2 v;void main(){v=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'uniform float a;varying vec2 v;void main(){vec2 q=v*2.;float edge=abs(q.y)-.38*sqrt(max(.001,1.-q.x*q.x));float almond=1.-smoothstep(-.055,.075,edge);float rim=exp(-abs(edge)*32.)*smoothstep(1.08,.72,abs(q.x));float core=exp(-q.y*q.y*11.)*smoothstep(1.05,.42,abs(q.x));float k=a*(almond*.16+rim*.62+core*.24);vec3 c=vec3(1.,.012,.065);gl_FragColor=vec4(c*k,k*.9);}'});
-  const eyes=[0,1].map(()=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1),glowMat.clone());m.renderOrder=20;scene.add(m);return m;});
-  const mouthMat=new THREE.ShaderMaterial({...blend,uniforms:{a:{value:0}},
-    vertexShader:'varying vec2 v;void main(){v=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'uniform float a;varying vec2 v;void main(){vec2 q=v*2.;float halfW=mix(.31,.49,smoothstep(-.48,.46,q.y));float edge=abs(q.x)-halfW;float inside=(1.-smoothstep(-.025,.025,edge))*step(-.52,q.y)*(1.-smoothstep(.44,.52,q.y));float rim=(1.-smoothstep(.012,.075,abs(edge)))*step(-.52,q.y)*(1.-smoothstep(.44,.52,q.y));float rune=pow(abs(sin(q.x*19.+q.y*13.)),18.)*inside;vec3 c=vec3(.12,.001,.014)+vec3(.5,.003,.025)*rune+vec3(1.,.015,.08)*rim*.9;float alpha=a*clamp(inside*.32+rim*.35,0.,1.);gl_FragColor=vec4(c*alpha,alpha);}'});
-  const mouthMask=new THREE.Mesh(new THREE.PlaneGeometry(1,1),mouthMat);mouthMask.renderOrder=30;scene.add(mouthMask);
+    fragmentShader:'uniform float a;varying vec2 v;void main(){float r=length(v*vec2(1.,1.5))*2.;float ring=exp(-pow((r-.56)*13.,2.));float haze=exp(-r*r*4.);float k=a*(ring*.85+haze*.1);gl_FragColor=vec4(vec3(1.,.025,.09)*k,k*.72);}'}));m.renderOrder=20;scene.add(m);return m;});
   const V=(l,i,asp)=>new THREE.Vector3((1-l[i].x)*asp,1-l[i].y,-l[i].z*asp);
-  const pos=new THREE.Vector3(),quat=new THREE.Quaternion(),mat=new THREE.Matrix4();
-  let size=0,face=null,seen=-1e9,have=false,wasActive=false,disposed=false;
-  return{scene,cam,
-    state:()=>({build:u.b.value,gone:u.g.value,visible:rig.visible,videoReady:clip.readyState>=2}),
+  const pos3=new THREE.Vector3(),quat=new THREE.Quaternion(),basis=new THREE.Matrix4();
+  let face=null,seen=-1e9,have=false,build=0,fade=0;
+  return{scene,cam,state:()=>({build,gone:fade,visible:rig.visible,videoReady:false}),
     setFace(lm,now){if(lm){face=lm;seen=now;}},
-    update(dt,now,active,asp,heightPx,count){
+    update(dt,now,active,asp,heightPx,qualityCount){
       const fresh=!!face&&now-seen<650;
-      if(active&&!wasActive){try{clip.currentTime=0;}catch{}playClip();}
-      else if(active&&clip.paused)playClip();
-      if(!active&&wasActive)clip.pause();
-      wasActive=active;
-      if(active){u.b.value=Math.min(1,u.b.value+dt/.48);u.g.value=Math.max(0,u.g.value-dt*3.8);}
-      else if(u.b.value||u.g.value<1){u.g.value=Math.min(1,u.g.value+dt*3.2);if(u.g.value>=1){u.b.value=0;have=false;}}
-      u.t.value=now/1000;rig.visible=u.b.value>0&&fresh;
+      if(active&&fresh){build=Math.min(1,build+dt/1.15);fade=Math.max(0,fade-dt*2.2);}
+      else if(build>0||fade<1){fade=Math.min(1,fade+dt*.78);if(fade>=1){build=0;have=false;}}
+      uniforms.t.value=now/1000;uniforms.build.value=build;uniforms.fade.value=1-fade;
+      uniforms.px.value=Math.max(1.8,heightPx*.0042)*Math.min(1.4,Math.sqrt(qualityCount/1100));
+      rig.visible=(build>0||fade<1)&&fresh;
       if(cam.right!==asp){cam.right=asp;cam.updateProjectionMatrix();}
       if(fresh){
-        const L=V(face,234,asp),R=V(face,454,asp);if(R.x<L.x){const q=L.clone();L.copy(R);R.copy(q);}
+        const L=V(face,234,asp),R=V(face,454,asp);if(R.x<L.x){const z=L.clone();L.copy(R);R.copy(z);}
         const x=R.sub(L),w=x.length(),y=V(face,10,asp).sub(V(face,152,asp));x.normalize();
-        y.addScaledVector(x,-y.dot(x)).normalize();mat.makeBasis(x,y,new THREE.Vector3().crossVectors(x,y));
-        const to=V(face,10,asp).addScaledVector(y,w*.55),q=new THREE.Quaternion().setFromRotationMatrix(mat);
-        const k=have?1-Math.exp(-dt*28):1;pos.lerp(to,k);quat.slerp(q,k);
-        size+=(w*2.25-size)*(have?1-Math.exp(-dt*24):1);have=true;
-        rig.position.copy(pos);rig.quaternion.copy(quat);rig.scale.set(size,size,1);
-        const lit=u.b.value*(1-u.g.value);
+        y.addScaledVector(x,-y.dot(x)).normalize();basis.makeBasis(x,y,new THREE.Vector3().crossVectors(x,y));
+        const target=V(face,10,asp).addScaledVector(y,w*.12),rotation=new THREE.Quaternion().setFromRotationMatrix(basis);
+        const k=have?1-Math.exp(-dt*18):1;pos3.lerp(target,k);quat.slerp(rotation,k);have=true;
+        rig.position.copy(pos3);rig.quaternion.copy(quat);rig.scale.setScalar(w*1.72);
+        const lit=(1-fade)*Math.min(1,build*1.35);
         eyes.forEach((m,i)=>{
           const [iris,a,b,c,d]=i?[473,362,263,386,374]:[468,33,133,159,145];
           const p=V(face,iris,asp),wide=V(face,a,asp).distanceTo(V(face,b,asp)),open=V(face,c,asp).distanceTo(V(face,d,asp))/(wide||1);
-          m.position.set(p.x,p.y,.22);m.quaternion.copy(quat);m.scale.set(wide*2.25,wide*.82,1);
-          m.material.uniforms.a.value=Math.min(1,lit*1.8)*Math.max(0,Math.min(1,(open-.055)*12));m.visible=lit>.005;
+          m.position.set(p.x,p.y,.22);m.quaternion.copy(quat);m.scale.set(wide*1.2,wide*.7,1);
+          m.material.uniforms.a.value=Math.min(1,lit*1.25)*Math.max(0,Math.min(1,(open-.05)*12));m.visible=lit>.01;
         });
-        mouthMask.visible=false;
-      }else{eyes.forEach(m=>m.visible=false);mouthMask.visible=false;}
+      }else eyes.forEach(m=>m.visible=false);
     },
-    dispose(){if(disposed)return;disposed=true;clip.pause();clip.removeAttribute('src');clip.load();texture.dispose();scene.traverse(o=>{o.geometry?.dispose?.();if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material?.dispose?.();});}
+    dispose(){geo.dispose();mat.dispose();eyes.forEach(m=>{m.geometry.dispose();m.material.dispose();});}
   };
 }
 
