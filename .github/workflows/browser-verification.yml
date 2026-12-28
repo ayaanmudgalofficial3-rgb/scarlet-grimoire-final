@@ -63,16 +63,22 @@ jobs:
               }
               const start = page.locator('#start');
               if (!await start.isVisible()) throw new Error('Summon Camera control is not visible');
-              await start.click({timeout:10000});
+              const rect = await start.boundingBox();
+              await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+              await page.mouse.down();
               await page.waitForFunction(() => {
                 const v=document.querySelector('video.clip');
                 return v && v.readyState>=2 && v.currentTime>.15 && !v.paused;
               },null,{timeout:15000});
+              await page.waitForTimeout(850);
+              const chargeHeld = await start.evaluate(e => parseFloat(getComputedStyle(e).getPropertyValue('--p')) || 0);
+              if (chargeHeld < 10) throw new Error('Magic overlay did not charge while holding the seal: '+chargeHeld);
               const introBefore = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused,width:v.videoWidth,height:v.videoHeight,readyState:v.readyState}));
-              await page.waitForTimeout(700);
+              await page.waitForTimeout(500);
               const introAfter = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused}));
+              await page.mouse.up();
               if (introAfter.time <= introBefore.time || introAfter.paused) throw new Error('Uploaded intro video is not advancing');
-              console.log('PASS: uploaded intro video is playing',introBefore,introAfter);
+              console.log('PASS: intro video plays and interactive magic charges on press',introBefore,introAfter,'charge',chargeHeld);
               const shader = await page.locator('#film').evaluate(el => {
                 const src = Array.from(document.scripts).map(s=>s.textContent).join('\\n');
                 return {canvas:!!el,gl:!!el.getContext('webgl'),screenBlend:src.includes('1.-(1.-still.rgb)*(1.-col)'),chromaKey:src.includes('smoothstep(.012,.19'),legacyCrack:src.includes("mode='tear'")};
