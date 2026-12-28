@@ -90,10 +90,13 @@ jobs:
               console.log('PASS: original intro video plays and advances while the opening interaction is held',introBefore,introAfter);
               const shader = await page.locator('#film').evaluate(el => {
                 const src = Array.from(document.scripts).map(s=>s.textContent).join('\\n');
-                return {canvas:!!el,gl:!!el.getContext('webgl'),screenBlend:src.includes('1.-(1.-still.rgb)*(1.-col)'),chromaKey:src.includes('smoothstep(.012,.19'),legacyCrack:src.includes("mode='tear'")};
+                const gl=el.getContext('webgl');
+                return {canvas:!!el,width:el.width,height:el.height,gl:!!gl,alpha:gl?.getContextAttributes()?.alpha,
+                  textureUpload:src.includes('gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,v)'),
+                  drawCall:src.includes('gl.drawArrays(gl.TRIANGLES,0,3)'),glError:gl?.getError()};
               });
-              if (!shader.gl || !shader.screenBlend || shader.chromaKey) throw new Error('Intro is not using the intended full-frame screen compositing');
-              console.log('intro compositing',shader);
+              if (!shader.gl || !shader.alpha || !shader.textureUpload || !shader.drawCall || shader.glError!==0) throw new Error('Original intro WebGL pipeline did not render cleanly');
+              console.log('original intro renderer',shader);
               await page.waitForFunction(() => window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live'),null,{timeout:15000});
               console.log('PASS: camera permission request opens a live video track');
               await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('Camera live'),null,{timeout:30000});
