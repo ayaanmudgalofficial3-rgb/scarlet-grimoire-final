@@ -1,0 +1,113 @@
+name: Scarlet Grimoire browser verification
+
+on:
+  push:
+    branches:
+      - feat/crown-head-tracking
+  workflow_dispatch:
+
+concurrency:
+  group: scarlet-browser-verification
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  local-browser-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Playwright
+        run: |
+          npm init -y
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Serve repository locally and verify desktop/mobile, media, camera and WebGL
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 >/tmp/scarlet-http.log 2>&1 &
+          echo $! >/tmp/scarlet-http.pid
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          cat > smoke.cjs <<'EOF'
+          const { chromium } = require('playwright');
+          (async () => {
+            const browser = await chromium.launch({headless:true,args:['--use-gl=angle','--use-angle=swiftshader','--enable-webgl','--ignore-gpu-blocklist','--use-fake-device-for-media-stream','--use-fake-ui-for-media-stream']});
+            try {
+              const context = await browser.newContext({viewport:{width:1365,height:850},permissions:['camera']});
+              await context.addInitScript(() => {
+                const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                navigator.mediaDevices.getUserMedia = async (...args) => {
+                  const stream = await original(...args);
+                  window.__scarletCameraStream = stream;
+                  return stream;
+                };
+                // The app intentionally keeps its camera video detached from the DOM;
+                // capture the real element when its play() method is invoked.
+                const originalPlay = HTMLMediaElement.prototype.play;
+                HTMLMediaElement.prototype.play = function(...args) {
+                  if (this.srcObject instanceof MediaStream) window.__scarletCameraVideo = this;
+                  return originalPlay.apply(this,args);
+                };
+              });
+              const page = await context.newPage();
+              const errors = [];
+              page.on('pageerror', e => errors.push(e.message));
+              const response = await page.goto('http://127.0.0.1:4173/',{waitUntil:'networkidle',timeout:45000});
+              if (!response || response.status() >= 400) throw new Error('Local app HTTP failure');
+              await page.waitForTimeout(1500);
+              const title = await page.title();
+              if (!title.includes('Scarlet Grimoire')) throw new Error('Wrong page title: '+title);
+              for (const path of ['/cover.jpg','/leather.jpg','/Grimoire_book_awakening_with_magic_519da765.mp4']) {
+                const r = await page.request.get('http://127.0.0.1:4173'+path);
+                if (!r.ok()) throw new Error('Asset unavailable '+path+': '+r.status());
+              }
+              const start = page.locator('#start');
+              if (!await start.isVisible()) throw new Error('Summon Camera control is not visible');
+              const rect = await start.boundingBox();
+              await page.mouse.move(rect.x+rect.width/2,rect.y+rect.height/2);
+              await page.mouse.down();
+              await page.waitForFunction(() => {
+                const v=document.querySelector('video.clip');
+                return v && v.readyState>=2 && v.currentTime>.15 && !v.paused;
+              },null,{timeout:15000});
+              await page.waitForTimeout(850);
+              const chargeHeld = await start.evaluate(e => parseFloat(getComputedStyle(e).getPropertyValue('--p')) || 0);
+              if (chargeHeld < 1) throw new Error('Magic overlay did not charge while holding the seal: '+chargeHeld);
+              const introBefore = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused,width:v.videoWidth,height:v.videoHeight,readyState:v.readyState}));
+              await page.waitForTimeout(500);
+              const introAfter = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused}));
+              await page.mouse.up();
+              if (introAfter.time <= introBefore.time || introAfter.paused) throw new Error('Uploaded intro video is not advancing');
+              console.log('PASS: intro video plays and interactive magic charges on press',introBefore,introAfter,'charge',chargeHeld);
+              const shader = await page.locator('#film').evaluate(el => {
+                const src = Array.from(document.scripts).map(s=>s.textContent).join('\\n');
+                return {canvas:!!el,gl:!!el.getContext('webgl'),screenBlend:src.includes('1.-(1.-still.rgb)*(1.-col)'),chromaKey:src.includes('smoothstep(.012,.19'),legacyCrack:src.includes("mode='tear'")};
+              });
+              if (!shader.gl || !shader.screenBlend || shader.chromaKey) throw new Error('Intro is not using the intended full-frame screen compositing');
+              console.log('intro compositing',shader);
+              await page.waitForFunction(() => window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live'),null,{timeout:15000});
+              console.log('PASS: camera permission request opens a live video track');
+              await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('Camera live'),null,{timeout:30000});
+              const videoReady = await page.evaluate(() => {const v=window.__scarletCameraVideo;return {exists:!!v,readyState:v?.readyState,width:v?.videoWidth,height:v?.videoHeight,paused:v?.paused,trackLive:window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live')};});
+              console.log('camera pipeline',videoReady);
+              if (!videoReady.exists || !videoReady.width || !videoReady.height || videoReady.readyState<2 || videoReady.paused || !videoReady.trackLive) throw new Error('Camera video has no decoded frames');
+              const canvasState = await page.locator('#film').evaluate(el => ({exists:!!el,opacity:getComputedStyle(el).opacity,alpha:el.getContext('webgl')?.getContextAttributes()?.alpha}));
+              if (!canvasState.alpha) throw new Error('Opening film canvas is not alpha composited');
+              console.log('film canvas',canvasState,'runtime errors',errors);
+              if (errors.length) throw new Error('Browser runtime errors: '+errors.join(' | '));
+              await page.locator('#stop').click();
+              const mobile = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+              const mr = await mobile.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
+              if (!mr || mr.status() >= 400 || !await mobile.locator('#start').isVisible()) throw new Error('Mobile UI failed to render');
+              console.log('PASS: desktop UI, mobile UI, media assets, live camera track, decoded camera frames, alpha canvas, no page errors');
+            } finally { await browser.close(); }
+          })().catch(e => { console.error(e); process.exit(1); });
+          EOF
+          node smoke.cjs
