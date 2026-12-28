@@ -997,7 +997,7 @@ async function grimoire(){
 let book3d,filmPlaying=false;
 const QUALITY={ultra:[2,Math.min(devicePixelRatio,1.5),5],high:[1.5,1,5],balanced:[1.25,.8,4],performance:[1,.6,3],safe:[.75,.45,3]},TIERS=Object.keys(QUALITY);
 const DEVICE_CPU=navigator.hardwareConcurrency||4,DEVICE_RAM=navigator.deviceMemory||4,DEVICE_SAVE=!!navigator.connection?.saveData;
-let auto=DEVICE_SAVE?3:DEVICE_CPU>=10&&DEVICE_RAM>=8?0:DEVICE_CPU>=8&&DEVICE_RAM>=6?1:DEVICE_CPU>=6&&DEVICE_RAM>=4?2:3,slow=0,quick=0;
+let auto=DEVICE_SAVE?3:DEVICE_CPU>=10&&DEVICE_RAM>=8?0:DEVICE_CPU>=8&&DEVICE_RAM>=6?1:DEVICE_CPU>=6&&DEVICE_RAM>=4?2:3,slow=0,quick=0,changed=0;
 function tier(){const v=$('quality').value;return v==='auto'?TIERS[auto]:v;}
 function applyQuality(){if(!uni)return;[,scale,oct]=QUALITY[tier()];uni.oct.value=oct;resize();}
 let bookP;const loadBook=()=>bookP??=grimoire().catch(e=>console.warn('Leather cover unavailable',e));
