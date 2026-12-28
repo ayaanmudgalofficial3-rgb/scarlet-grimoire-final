@@ -808,7 +808,12 @@ function createCrown(THREE,url){
       float front=b*1.18-ord(v),rev=smoothstep(0.,.1,front),keep=smoothstep(g-.12,g+.02,nz(v*16.)*.9+.05);
       vec2 uv=CROP.xy+v*CROP.zw;vec3 c=texture2D(map,clamp(uv+w*.006,CROP.xy,CROP.xy+CROP.zw)).rgb*rev;
       c+=c*vec3(1.6,.5,.4)*(1.-smoothstep(0.,.2,front))*(1.-step(1.,b));
-      vec3 fume=texture2D(map,clamp(uv+w*.09-vec2(0.,.035),CROP.xy,CROP.xy+CROP.zw)).rgb*rev*nz(v*5.-vec2(0.,t*.9))*.45;
+      float smokeA=nz(v*vec2(8.,5.)+vec2(w.x*1.7,-t*.34));
+      float smokeB=nz(v*vec2(15.,9.)+vec2(-w.y,t*.22));
+      float plume=smoothstep(.28,.78,smokeA)*(.45+.55*smokeB);
+      float sideMask=smoothstep(.08,.34,abs(v.x-.5))*(1.-smoothstep(.44,.5,abs(v.x-.5)));
+      float smoke=plume*sideMask*smoothstep(.02,.18,v.y)*.23;
+      vec3 fume=vec3(1.,.018,.065)*smoke*(.65+.35*sin(t*2.1+v.y*24.));
       c=(c*(.92+.12*sin(t*3.+v.y*18.))+fume)*keep*(1.-g);
       c*=smoothstep(.015,.09,max(c.r,max(c.g,c.b)));
       gl_FragColor=vec4(c,clamp(c.r*.78,0.,.85));}`})));
@@ -822,7 +827,7 @@ function createCrown(THREE,url){
       p+=vec3((seed.x-.5)*.5,.2+seed.y*.4,0.)*g*g;
       a=step(.001,b)*(mix(1.,.35*step(.8,seed.z),step(.999,k))*(k>0.?1.:.25)+g)*(1.-g);
       gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);gl_PointSize=px*(.5+seed.z);}`,
-    fragmentShader:'varying float a;void main(){float d=smoothstep(.5,.05,length(gl_PointCoord-.5))*a;gl_FragColor=vec4(vec3(1.,.14,.2)*d,d*.5);}'})),{frustumCulled:false}));
+    fragmentShader:'varying float a;void main(){float d=(1.-smoothstep(.05,.5,length(gl_PointCoord-.5)))*a;gl_FragColor=vec4(vec3(1.,.14,.2)*d,d*.5);}'})),{frustumCulled:false}));
   const img=new Image();let disposed=false,texture=null;
   img.onload=()=>{if(disposed)return;
     const tx=new THREE.Texture(img);texture=tx;tx.colorSpace=THREE.SRGBColorSpace;tx.needsUpdate=true;u.map.value=tx;
