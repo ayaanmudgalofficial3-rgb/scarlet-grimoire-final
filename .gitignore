@@ -1,0 +1,19 @@
+# Local environment and credentials
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+
+# Local tooling / generated output
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+coverage/
+playwright-report/
+test-results/
