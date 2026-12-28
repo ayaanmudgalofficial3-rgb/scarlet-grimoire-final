@@ -40,7 +40,7 @@ aside.min{width:190px}aside.min #more{display:none}label{margin:8px 0}
 .lx .note,.lx #err{position:absolute;left:12px;right:12px;margin:0;font-size:13px;text-shadow:0 1px 4px #000}
 .lx .note{bottom:calc(8px + env(safe-area-inset-bottom));background:#140205d9;padding:4px 8px;border-radius:8px}.lx #err{bottom:calc(30px + env(safe-area-inset-bottom))}
 main{display:flex;align-items:center;justify-content:center;overflow:hidden}#view{flex:none;max-width:none;max-height:none}
-#film{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;z-index:2;opacity:1;pointer-events:none;transition:opacity .72s cubic-bezier(.22,.61,.36,1)}
+#film{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;z-index:2;opacity:1;pointer-events:none;transition:opacity .72s cubic-bezier(.22,.61,.36,1);display:block}
 #flash{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;background:radial-gradient(circle,#fff 0,#ff6a70 35%,#a00018 100%);transition:opacity .7s}
 #skip{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:6}
 .lx #start{top:calc(47% + var(--bh,70vh)*.36);width:calc(var(--bh,70vh)*.52);font-size:clamp(11px,calc(var(--bh,70vh)*.022),18px)}
@@ -991,7 +991,8 @@ function tier(){const v=$('quality').value;return v==='auto'?TIERS[auto]:v;}
 function applyQuality(){if(!uni)return;[,scale,oct]=QUALITY[tier()];uni.oct.value=oct;resize();}
 let bookP;const loadBook=()=>bookP??=grimoire().catch(e=>console.warn('Leather cover unavailable',e));
 function film(){
-  const base={wake(){book3d?.wake();},tear(){$('land').hidden=true;},reset(){book3d?.reset();}};
+  // The uploaded film is the intro. Do not run the legacy 3D book wake/tear.
+  const base={wake(){},tear(){$('land').hidden=true;},reset(){}};
   const cv=document.createElement('canvas'),flash=document.createElement('div'),skip=document.createElement('button');
   cv.id='film';flash.id='flash';skip.id='skip';skip.textContent='Skip intro';skip.hidden=true;$('leather').after(cv,flash,skip);
   const gl=cv.getContext('webgl');if(!gl)return;
@@ -1019,13 +1020,13 @@ function film(){
     vec4 still=mix(vec4(0.,0.,0.,shade),vec4(art,1.),in1);still.rgb+=fire;
     vec2 w=map(VB,vec2(1280,720),s);float dv=box(VB,vec2(1280,720),w),in2=1.-smoothstep(-2.,1.,dv);
     vec3 col=texture2D(v,clamp(w,0.,1.)).rgb;vec2 e=smoothstep(0.,.09,w)*smoothstep(0.,.09,1.-w);
-    float luminance=dot(col,vec3(.2126,.7152,.0722));
-    float chroma=max(col.r,max(col.g,col.b));
-    // Remove only near-black pixels from the clip, then composite them over
-    // the original leather/book frame. Keep the canvas fully opaque.
-    float a=smoothstep(.012,.19,max(luminance,chroma*.68))*e.x*e.y*in2;
-    vec3 videoOverLeather=mix(still.rgb,col,a);
-    vec4 o=vec4(mix(still.rgb,videoOverLeather,m*in2),1.);
+    // Keep the uploaded clip intact as the intro layer. Screen blending lets
+    // its luminous magic sit naturally on the leather/book artwork without
+    // chroma-keying, cutting out the book, or creating a black video card.
+    vec3 videoOverLeather=1.-(1.-still.rgb)*(1.-col);
+    float videoEdge=e.x*e.y*in2;
+    vec3 composed=mix(still.rgb,videoOverLeather,videoEdge);
+    vec4 o=vec4(mix(still.rgb,composed,m),1.);
     float power=max(p,m);
     vec2 sm=d2*3.+vec2(0.,t*.35);float f=nz(sm+nz(sm*2.-t*.3)*1.5)*.65+nz(sm*4.)*.35;
     float smoke=smoothstep(.5,.85,f)*exp(-r*r*1.8)*power*.6;o=o*(1.-smoke)+vec4(vec3(.22,.01,.04)*smoke,smoke);
