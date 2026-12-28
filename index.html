@@ -800,7 +800,7 @@ function createCrown(THREE,url){
   const u={map:{value:null},t:{value:0},b:{value:0},g:{value:0},px:{value:3}};
   const blend={transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,side:THREE.DoubleSide};
   const clip=document.createElement('video');
-  clip.src=url;clip.muted=true;clip.playsInline=true;clip.loop=false;clip.preload='auto';clip.setAttribute('playsinline','');
+  clip.src=url;clip.muted=true;clip.playsInline=true;clip.loop=true;clip.preload='auto';clip.setAttribute('playsinline','');
   const texture=new THREE.VideoTexture(clip);texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;
   u.map.value=texture;
   const RATIO=(768*.72)/(1344*.84);
