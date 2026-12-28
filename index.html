@@ -610,7 +610,6 @@ async function start(){
   try{
     const intro=leather?.intro();initAudio();
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('Camera needs localhost or HTTPS.');
-    await intro;
     if(id!==session)return;
     loadBook();$('boot').textContent='Opening the realm… allow camera access';
     const phone=matchMedia('(pointer:coarse)').matches;
@@ -619,6 +618,10 @@ async function start(){
     if(id!==session){s.getTracks().forEach(x=>x.stop());return;}
     stream=s;$('stop').disabled=false;
     s.getVideoTracks()[0].onended=()=>{stop();fail('The camera disconnected.');};
+    // Ask for camera permission immediately; the book intro continues while
+    // the user grants access, so the camera never waits behind the video.
+    await intro;
+    if(id!==session)return;
     video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=s;video.onresize=resize;await video.play();
     await setup();
     const files=await FilesetResolver.forVisionTasks(CDN+'@mediapipe/tasks-vision@0.10.14/wasm');
@@ -1121,10 +1124,12 @@ function film(){
     vec3 col=texture2D(v,clamp(w,0.,1.)).rgb;vec2 e=smoothstep(0.,.09,w)*smoothstep(0.,.09,1.-w);
     float luminance=dot(col,vec3(.2126,.7152,.0722));
     float chroma=max(col.r,max(col.g,col.b));
-    float a=smoothstep(.018,.24,max(luminance,chroma*.72))*e.x*e.y;
-    vec3 pm=col*a;float sh=0.;
-    vec4 film=vec4(pm,a);
-    vec4 o=mix(still,film,m);float power=max(p,m);
+    // Remove only near-black pixels from the clip, then composite them over
+    // the original leather/book frame. Keep the canvas fully opaque.
+    float a=smoothstep(.012,.19,max(luminance,chroma*.68))*e.x*e.y*in2;
+    vec3 videoOverLeather=mix(still.rgb,col,a);
+    vec4 o=vec4(mix(still.rgb,videoOverLeather,m*in2),1.);
+    float power=max(p,m);
     vec2 sm=d2*3.+vec2(0.,t*.35);float f=nz(sm+nz(sm*2.-t*.3)*1.5)*.65+nz(sm*4.)*.35;
     float smoke=smoothstep(.5,.85,f)*exp(-r*r*1.8)*power*.6;o=o*(1.-smoke)+vec4(vec3(.22,.01,.04)*smoke,smoke);
     for(int i=0;i<4;i++){if(float(i)>=q)break;float k=float(i);vec2 g2=(s+vec2(sin(t+k+s.y*.02)*9.,t*(35.+k*22.)))/(38.+k*17.),id=floor(g2);
