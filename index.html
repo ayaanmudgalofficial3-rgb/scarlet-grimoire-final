@@ -1102,7 +1102,7 @@ film();
 // Warm the HTTP cache (download only, nothing is compiled) while the seal waits.
 addEventListener('load',()=>setTimeout(()=>{if(navigator.connection?.saveData)return;
   const w=CDN+'@mediapipe/tasks-vision@0.10.14/';
-  [w+'vision_bundle.mjs',w+'wasm/vision_wasm_internal.js',w+'wasm/vision_wasm_internal.wasm',MODEL,FACE,'crown.js','crown-v1.webp'].forEach(u=>fetch(u,{priority:'low'}).then(r=>r.blob()).catch(()=>{}));
+  [w+'vision_bundle.mjs',w+'wasm/vision_wasm_internal.js',w+'wasm/vision_wasm_internal.wasm',MODEL].forEach(u=>fetch(u,{priority:'low'}).then(r=>r.blob()).catch(()=>{}));
 },6000));
 addEventListener('keydown',e=>{if(e.key==='Escape'&&stream)stop();if(e.key.toLowerCase()==='d')$('scw-diagnostics').hidden=!$('scw-diagnostics').hidden;});
 </script>
