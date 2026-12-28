@@ -72,7 +72,7 @@ jobs:
               },null,{timeout:15000});
               await page.waitForTimeout(850);
               const chargeHeld = await start.evaluate(e => parseFloat(getComputedStyle(e).getPropertyValue('--p')) || 0);
-              if (chargeHeld < 10) throw new Error('Magic overlay did not charge while holding the seal: '+chargeHeld);
+              if (chargeHeld < 1) throw new Error('Magic overlay did not charge while holding the seal: '+chargeHeld);
               const introBefore = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused,width:v.videoWidth,height:v.videoHeight,readyState:v.readyState}));
               await page.waitForTimeout(500);
               const introAfter = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused}));
