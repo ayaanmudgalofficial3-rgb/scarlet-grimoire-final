@@ -800,7 +800,9 @@ function createCrown(THREE,url){
   const u={map:{value:null},t:{value:0},b:{value:0},g:{value:0},px:{value:3}};
   const blend={transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,side:THREE.DoubleSide};
   const clip=document.createElement('video');
-  clip.src=url;clip.muted=true;clip.playsInline=true;clip.loop=true;clip.preload='auto';clip.setAttribute('playsinline','');
+  clip.muted=true;clip.playsInline=true;clip.loop=true;clip.preload='auto';clip.setAttribute('playsinline','');clip.setAttribute('webkit-playsinline','');clip.src=url;clip.load();
+  let playPending=false;
+  const playClip=()=>{if(disposed||playPending||!clip.paused)return;playPending=true;const p=clip.play();if(p&&p.then)p.then(()=>{playPending=false;}).catch(()=>{playPending=false;});else playPending=false;};
   const texture=new THREE.VideoTexture(clip);texture.colorSpace=THREE.SRGBColorSpace;texture.minFilter=THREE.LinearFilter;texture.magFilter=THREE.LinearFilter;
   u.map.value=texture;
   const RATIO=(768*.72)/(1344*.84);
@@ -815,7 +817,7 @@ function createCrown(THREE,url){
   const eyes=[0,1].map(()=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1),glowMat.clone());m.renderOrder=20;scene.add(m);return m;});
   const mouthMat=new THREE.ShaderMaterial({...blend,uniforms:{a:{value:0}},
     vertexShader:'varying vec2 v;void main(){v=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'uniform float a;varying vec2 v;void main(){vec2 q=v*2.;float halfW=mix(.31,.49,smoothstep(-.48,.46,q.y));float edge=abs(q.x)-halfW;float inside=(1.-smoothstep(-.025,.025,edge))*step(-.52,q.y)*(1.-smoothstep(.44,.52,q.y));float rim=(1.-smoothstep(.012,.075,abs(edge)))*step(-.52,q.y)*(1.-smoothstep(.44,.52,q.y));float rune=pow(abs(sin(q.x*19.+q.y*13.)),18.)*inside;vec3 c=vec3(.018,.001,.006)+vec3(.16,.002,.018)*rune+vec3(.9,.012,.055)*rim*.9;float alpha=a*clamp(inside*.985+rim*.12,0.,1.);gl_FragColor=vec4(c*alpha,alpha);}'});
+    fragmentShader:'uniform float a;varying vec2 v;void main(){vec2 q=v*2.;float halfW=mix(.31,.49,smoothstep(-.48,.46,q.y));float edge=abs(q.x)-halfW;float inside=(1.-smoothstep(-.025,.025,edge))*step(-.52,q.y)*(1.-smoothstep(.44,.52,q.y));float rim=(1.-smoothstep(.012,.075,abs(edge)))*step(-.52,q.y)*(1.-smoothstep(.44,.52,q.y));float rune=pow(abs(sin(q.x*19.+q.y*13.)),18.)*inside;vec3 c=vec3(.12,.001,.014)+vec3(.5,.003,.025)*rune+vec3(1.,.015,.08)*rim*.9;float alpha=a*clamp(inside*.32+rim*.35,0.,1.);gl_FragColor=vec4(c*alpha,alpha);}'});
   const mouthMask=new THREE.Mesh(new THREE.PlaneGeometry(1,1),mouthMat);mouthMask.renderOrder=30;scene.add(mouthMask);
   const V=(l,i,asp)=>new THREE.Vector3((1-l[i].x)*asp,1-l[i].y,-l[i].z*asp);
   const pos=new THREE.Vector3(),quat=new THREE.Quaternion(),mat=new THREE.Matrix4();
@@ -825,7 +827,8 @@ function createCrown(THREE,url){
     setFace(lm,now){if(lm){face=lm;seen=now;}},
     update(dt,now,active,asp,heightPx,count){
       const fresh=!!face&&now-seen<650;
-      if(active&&!wasActive){try{clip.currentTime=0;}catch{}clip.play().catch(()=>{});}
+      if(active&&!wasActive){try{clip.currentTime=0;}catch{}playClip();}
+      else if(active&&clip.paused)playClip();
       if(!active&&wasActive)clip.pause();
       wasActive=active;
       if(active){u.b.value=Math.min(1,u.b.value+dt/.48);u.g.value=Math.max(0,u.g.value-dt*3.8);}
