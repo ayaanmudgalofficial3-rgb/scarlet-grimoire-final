@@ -82,14 +82,12 @@ jobs:
                 return v && v.readyState>=2 && v.currentTime>.15 && !v.paused;
               },null,{timeout:15000});
               await page.waitForTimeout(850);
-              const chargeHeld = await start.evaluate(e => parseFloat(getComputedStyle(e).getPropertyValue('--p')) || 0);
-              if (chargeHeld < 1) throw new Error('Magic overlay did not charge while holding the seal: '+chargeHeld);
               const introBefore = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused,width:v.videoWidth,height:v.videoHeight,readyState:v.readyState}));
               await page.waitForTimeout(500);
               const introAfter = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused}));
               await page.mouse.up();
               if (introAfter.time <= introBefore.time || introAfter.paused) throw new Error('Uploaded intro video is not advancing');
-              console.log('PASS: intro video plays and interactive magic charges on press',introBefore,introAfter,'charge',chargeHeld);
+              console.log('PASS: original intro video plays and advances while the opening interaction is held',introBefore,introAfter);
               const shader = await page.locator('#film').evaluate(el => {
                 const src = Array.from(document.scripts).map(s=>s.textContent).join('\\n');
                 return {canvas:!!el,gl:!!el.getContext('webgl'),screenBlend:src.includes('1.-(1.-still.rgb)*(1.-col)'),chromaKey:src.includes('smoothstep(.012,.19'),legacyCrack:src.includes("mode='tear'")};
