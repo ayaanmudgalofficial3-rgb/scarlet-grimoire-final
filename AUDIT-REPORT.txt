@@ -1,0 +1,42 @@
+AYAAN'S SCARLET - SECURITY, BUGS, PERFORMANCE
+
+SECURITY (text scan and code reading, not a penetration test)
+  No API keys, tokens, ElevenLabs calls, eval, innerHTML or browser storage found.
+  Camera is requested only after you press the seal. No code found that records or uploads it.
+  Added: partial Content-Security-Policy, no-referrer, and a _headers file (used by Netlify and
+  Cloudflare Pages; other hosts need their own setting).
+  Left out: a script allowlist policy, because it could not be tested with MediaPipe.
+  Open: libraries and models load from jsDelivr and Google without integrity checks.
+  Dependency versions are pinned; no vulnerability scan was possible offline.
+
+FIXED
+  Seal effect sampled the texture across the whole screen; now only near the seal.
+  Intro resolution now adapts in Auto. Returning to the tab no longer counts as slowness.
+  Camera requests 720p30 below High. Hand tracking runs less often on lower tiers.
+  Cover and clip retry twice, then stop. Lost intro graphics context reloads the page.
+  Clearer library download error. Unhandled promise errors appear in the status text.
+
+MEASURED (headless software graphics, 1280x720, idle intro, one 6 s run each; not your device)
+                         before      after
+  frames per second       4.8        21.5
+  95th percentile frame   250 ms     67 ms
+  intro canvas width      1280       704   (part of the gain is this lower resolution)
+  page load event         100 ms     93 ms (local files)
+
+TESTED (simulated)
+  Permission denied, camera missing, camera busy: correct message after 5 rapid clicks.
+  Resizing to four sizes: no page errors. First cover request failed: retry succeeded.
+  Forced context loss and restore: page reloaded without errors.
+
+NOT TESTED
+  Real camera, permission granted path, hand tracking, one and two hand gestures, repeated
+  magic, long sessions, memory, long tasks, tab switching, camera view context loss,
+  network loss during library download, real GPU, phones, Chrome/Edge/Firefox/Safari releases.
+
+NOT DONE
+  Hand tracking in a worker. Render benchmark before first start. Pooling or instancing changes.
+  Automatic camera or tracker restart (you press the seal again).
+
+LAUNCH
+  Unzip, run: python3 -m http.server   open http://localhost:8000/   (online needed)
+  Hosting: upload the folder to an HTTPS static host. D opens diagnostics.

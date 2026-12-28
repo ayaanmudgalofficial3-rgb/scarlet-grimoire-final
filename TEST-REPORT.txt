@@ -1,0 +1,31 @@
+UPDATE: cover.jpg, leather.jpg, rip.mp4 and manifest.json received.
+
+FIXED
+  My previous package wrote the manifest and embed key as "leather"; the code reads "color".
+  Your leather would not have appeared. Both now use "color".
+LEATHER
+  Enlarged 736x985 to 2208x2955 (Lanczos resize + unsharp mask). Smoother to scale, but it
+  adds no real detail. Original kept as leather-original.jpg. A 3000px+ scan would be better.
+TESTED (headless Chromium, local server, no internet)
+  Cover loads; leather fills the viewport at 1920x1080, 1366x768, 1024x768, 768x1024, 390x844.
+  Press and hold charge effect at 1366x768 and 390x844.
+  Tear playback at those sizes using a WebM copy of your clip, triggered by a test hook.
+  No uncaught page errors.
+  Three.js could not load, so for screenshots the leather was drawn flat by the app's own
+  paint function and the book layout class was switched on by the test.
+NOT TESTED
+  3D leather lighting and 3D cracks, MP4/H.264 playback itself, the release-to-camera path,
+  camera, hand tracking, all nine effects, quality settings, sound, real touch, frame rate,
+  memory. scarlet-single.html was built but not opened in a browser.
+KNOWN LIMITS
+  On wide screens the leather is rotated and cropped to cover, so parts of the ruled frame
+  can fall outside the view (the price of no stretching).
+  Internet is still needed for Three.js, MediaPipe, the models and fonts.
+  Not published as an Artifact: its sandbox is expected to block the camera and model downloads,
+  and the tear only starts after the camera does.
+
+SEAL VFX UPDATE (previous version kept as index-before-seal.html)
+  Tested in software WebGL, offline: sweep at six charge levels (level forced by the test),
+  pointer hover, real mouse press held 6 s. No shader errors. Three.js still could not load.
+  Not tested: touch, a real GPU, frame rate, release into camera, hand effects.
+  Not changed: the nine hand effects, the tear, the title and book artwork.
