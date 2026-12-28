@@ -1,0 +1,36 @@
+name: Inspect crown reference frames
+
+on:
+  push:
+    branches:
+      - feat/crown-head-tracking
+    paths:
+      - '.github/workflows/inspect-crown-reference.yml'
+      - 'public/crown-reference.mp4'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: feat/crown-head-tracking
+      - name: Extract contact sheet from reference video
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          mkdir -p /tmp/crown-frames
+          ffmpeg -hide_banner -loglevel error -i public/crown-reference.mp4 -vf "fps=1/2,scale=480:-1:force_original_aspect_ratio=decrease,pad=480:480:(ow-iw)/2:(oh-ih)/2,tile=4x4" -frames:v 1 /tmp/crown-contact-sheet.jpg
+          ffmpeg -hide_banner -loglevel error -i public/crown-reference.mp4 -vf "fps=1,scale=640:-1" -q:v 3 /tmp/crown-frames/frame-%03d.jpg
+          test -s /tmp/crown-contact-sheet.jpg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: crown-reference-visual-inspection
+          path: |
+            /tmp/crown-contact-sheet.jpg
+            /tmp/crown-frames/*.jpg
+          retention-days: 2
