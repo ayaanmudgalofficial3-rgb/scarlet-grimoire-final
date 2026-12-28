@@ -40,7 +40,7 @@ aside.min{width:190px}aside.min #more{display:none}label{margin:8px 0}
 .lx .note,.lx #err{position:absolute;left:12px;right:12px;margin:0;font-size:13px;text-shadow:0 1px 4px #000}
 .lx .note{bottom:calc(8px + env(safe-area-inset-bottom));background:#140205d9;padding:4px 8px;border-radius:8px}.lx #err{bottom:calc(30px + env(safe-area-inset-bottom))}
 main{display:flex;align-items:center;justify-content:center;overflow:hidden}#view{flex:none;max-width:none;max-height:none}
-#film{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;z-index:2;opacity:1;pointer-events:none;transition:none}
+#film{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;z-index:2;opacity:1;pointer-events:none;transition:opacity .72s cubic-bezier(.22,.61,.36,1)}
 #flash{position:fixed;inset:0;z-index:5;pointer-events:none;opacity:0;background:radial-gradient(circle,#fff 0,#ff6a70 35%,#a00018 100%);transition:opacity .7s}
 #skip{position:fixed;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:6}
 .lx #start{top:calc(47% + var(--bh,70vh)*.36);width:calc(var(--bh,70vh)*.52);font-size:clamp(11px,calc(var(--bh,70vh)*.022),18px)}
@@ -629,7 +629,6 @@ async function start(){
     tracker=tr;
     $('diag').textContent='Loading realm segmentation…';
     const mkSeg=delegate=>ImageSegmenter.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
-    setTimeout(()=>{if(id===session&&FaceClass)loadCrown(FaceClass,files,id).catch(e=>$('diag').textContent='Crown unavailable: '+e.message);},800);
     setTimeout(()=>{if(id===session)mkSeg('GPU').catch(()=>mkSeg('CPU'))
       .then(x=>{if(id!==session)return x.close();seg=x;$('diag').textContent='';})
       .catch(e=>{$('diag').textContent='Realm unavailable: '+e.message;});},2500);
@@ -656,7 +655,7 @@ function stop(){
   $('boot').textContent='';session++;cancelAnimationFrame(raf);
   stream?.getTracks().forEach(x=>x.stop());stream=null;
   if(video){video.srcObject=null;video=null;}
-  tracker?.close();tracker=null;seg?.close();seg=null;faces?.close();faces=null;crown?.dispose?.();crown=null;track2={};$('diag').textContent='';
+  tracker?.close();tracker=null;seg?.close();seg=null;track2={};$('diag').textContent='';
   clear();blocked=null;tex?.dispose();tex=null;
   $('view').classList.remove('on');$('stop').disabled=true;$('land').hidden=false;$('err').textContent='';leather?.reset();
   say('Camera off');audio?.suspend();
@@ -890,29 +889,7 @@ function createCrown(THREE,url){
 }
 
 
-let crown,faces,frameNo=0,vfc=false,crownUntil=0,changed=0;
-async function loadCrown(FaceLandmarker,files,id){
-  // Crown engine is embedded below in this module; no external crown.js runtime dependency.
-  if(id!==session)return;
-  crown??=createCrown(THREE,'/hailuo-03_Create_an_original_cinematic_3D_supernatural_crown_manifestation_using_my_upload-0.mp4');
-  const make=delegate=>FaceLandmarker.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:FACE},runningMode:'VIDEO',numFaces:1});
-  const f=await make('GPU').catch(()=>make('CPU'));
-  if(id!==session)return f.close();
-  faces=f;
-}
-function crownStep(dt,now,newFrame){
-  if(!crown)return;
-  const active=state==='bubble';if(active)crownUntil=now+2400;
-  if(faces&&newFrame&&now<crownUntil&&frameNo%LOAD[tier()].face===0)
-    try{const result=faces.detectForVideo(video,now+.2),landmarks=result?.faceLandmarks?.[0];if(landmarks)crown.setFace(landmarks,now);}
-    catch(e){$('diag').textContent='Crown stopped: '+e.message;faces.close?.();faces=null;}
-  crown.update(dt,now,active,uni.asp.value,renderer.domElement.height,LOAD[tier()].n);
-  if(crown.state().build){
-    const wasAutoClear=renderer.autoClear;
-    try{renderer.autoClear=false;renderer.render(crown.scene,crown.cam);}
-    finally{renderer.autoClear=wasAutoClear;}
-  }
-}
+let frameNo=0,vfc=false;
 function loop(now){
   raf=requestAnimationFrame(loop);
   const dt=Math.min(.05,(now-lastTime)/1000);lastTime=now;
@@ -963,7 +940,6 @@ function loop(now){
   runeStep(dt);
   if(glassStep(dt)){draw(rt);renderer.setRenderTarget(null);renderer.render(gScene,gCam);}
   else draw(null);
-  crownStep(dt,now,newFrame);
   debug(now);
   if(++frames&&now-clock>2000){
     fps=frames*1000/(now-clock);frames=0;clock=now;
@@ -1143,9 +1119,11 @@ function film(){
     vec4 still=mix(vec4(0.,0.,0.,shade),vec4(art,1.),in1);still.rgb+=fire;
     vec2 w=map(VB,vec2(1280,720),s);float dv=box(VB,vec2(1280,720),w),in2=1.-smoothstep(-2.,1.,dv);
     vec3 col=texture2D(v,clamp(w,0.,1.)).rgb;vec2 e=smoothstep(0.,.09,w)*smoothstep(0.,.09,1.-w);
-    float a=max(in2,smoothstep(.07,.9,1.-min(col.r,min(col.g,col.b)))*e.x*e.y);
-    vec3 pm=mix(max(col-(1.-a),0.),col*a,in2);float sh=.65*exp(-max(dv,0.)/(bh*.045));
-    vec4 film=vec4(pm,a+(1.-a)*sh);
+    float luminance=dot(col,vec3(.2126,.7152,.0722));
+    float chroma=max(col.r,max(col.g,col.b));
+    float a=smoothstep(.018,.24,max(luminance,chroma*.72))*e.x*e.y;
+    vec3 pm=col*a;float sh=0.;
+    vec4 film=vec4(pm,a);
     vec4 o=mix(still,film,m);float power=max(p,m);
     vec2 sm=d2*3.+vec2(0.,t*.35);float f=nz(sm+nz(sm*2.-t*.3)*1.5)*.65+nz(sm*4.)*.35;
     float smoke=smoothstep(.5,.85,f)*exp(-r*r*1.8)*power*.6;o=o*(1.-smoke)+vec4(vec3(.22,.01,.04)*smoke,smoke);
@@ -1186,16 +1164,18 @@ function film(){
         o.style.cssText='position:fixed;left:8px;top:8px;z-index:9;background:#000c;color:#fff;padding:6px 10px';o.textContent='Tap to first frame: '+window.sealMs+' ms';}}
   }
   const show=x=>{on=x;cv.hidden=!x;};
+  let finishing=false;
   function finish(){
-    if(!on)return;
-    clearTimeout(timer);base.tear();show(false);filmPlaying=false;document.body.classList.remove('intro');rip.v.pause();skip.hidden=true;
-    flash.style.transition='none';flash.style.opacity=1;void flash.offsetWidth;flash.style.transition='';flash.style.opacity=0;
-    const d=ended;ended=null;d?.();
+    if(!on||finishing)return;finishing=true;
+    clearTimeout(timer);rip.v.pause();skip.hidden=true;
+    cv.style.transition='opacity .72s cubic-bezier(.22,.61,.36,1)';cv.style.opacity='0';
+    setTimeout(()=>{show(false);cv.style.transition='none';cv.style.opacity='1';filmPlaying=false;document.body.classList.remove('intro');
+      finishing=false;const d=ended;ended=null;d?.();},740);
   }
   skip.onclick=finish;rip.v.onerror=()=>{if(tearing)finish();};
-  const rest=()=>{const d=ended;ended=null;d?.();filmPlaying=false;document.body.classList.remove('intro');shown=-1;clearTimeout(timer);holding=tearing=charging=false;p=charge=0;rip.v.pause();if(rip.v.readyState)rip.v.currentTime=0;skip.hidden=true;flash.style.opacity=0;show(true);};
+  const rest=()=>{const d=ended;ended=null;d?.();filmPlaying=false;finishing=false;document.body.classList.remove('intro');shown=-1;clearTimeout(timer);holding=tearing=charging=false;p=charge=0;rip.v.pause();if(rip.v.readyState)rip.v.currentTime=0;skip.hidden=true;flash.style.opacity=0;cv.style.transition='none';cv.style.opacity='1';show(true);};
   leather={wake(){base.wake();},
-    tear(){$('land').hidden=true;tearing=true;timed=false;if(!tapAt)tapAt=performance.now();filmPlaying=true;document.body.classList.add('intro');skip.hidden=false;rip.v.muted=muted||navigator.userActivation?.isActive===false;
+    tear(){$('land').hidden=true;tearing=true;finishing=false;timed=false;if(!tapAt)tapAt=performance.now();filmPlaying=true;document.body.classList.add('intro');skip.hidden=false;rip.v.muted=muted||navigator.userActivation?.isActive===false;
       rip.v.play().catch(()=>{rip.v.muted=true;rip.v.play().catch(finish);});timer=setTimeout(finish,9000);},
     reset(){rest();base.reset();},
     intro(){return new Promise(r=>{ended=r;this.tear();});},
@@ -1230,7 +1210,7 @@ film();
 // Warm the HTTP cache (download only, nothing is compiled) while the seal waits.
 addEventListener('load',()=>setTimeout(()=>{if(navigator.connection?.saveData)return;
   const w=CDN+'@mediapipe/tasks-vision@0.10.14/';
-  [w+'vision_bundle.mjs',w+'wasm/vision_wasm_internal.js',w+'wasm/vision_wasm_internal.wasm',MODEL,FACE,'crown.js','crown-v1.webp'].forEach(u=>fetch(u,{priority:'low'}).then(r=>r.blob()).catch(()=>{}));
+  [w+'vision_bundle.mjs',w+'wasm/vision_wasm_internal.js',w+'wasm/vision_wasm_internal.wasm',MODEL].forEach(u=>fetch(u,{priority:'low'}).then(r=>r.blob()).catch(()=>{}));
 },6000));
 addEventListener('keydown',e=>{if(e.key==='Escape'&&stream)stop();if(e.key.toLowerCase()==='d')$('scw-diagnostics').hidden=!$('scw-diagnostics').hidden;});
 </script>
