@@ -55,4 +55,4 @@ jobs:
             await browser.close();
           })().catch(e=>{console.error(e);process.exit(1)});
           EOF
-          node /tmp/smoke.cjs
+          NODE_PATH=$GITHUB_WORKSPACE/node_modules node /tmp/smoke.cjs
