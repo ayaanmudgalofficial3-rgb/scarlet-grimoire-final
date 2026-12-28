@@ -64,10 +64,25 @@ jobs:
               const start = page.locator('#start');
               if (!await start.isVisible()) throw new Error('Summon Camera control is not visible');
               await start.click({timeout:10000});
+              await page.waitForFunction(() => {
+                const v=document.querySelector('video.clip');
+                return v && v.readyState>=2 && v.currentTime>.15 && !v.paused;
+              },null,{timeout:15000});
+              const introBefore = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused,width:v.videoWidth,height:v.videoHeight,readyState:v.readyState}));
+              await page.waitForTimeout(700);
+              const introAfter = await page.locator('video.clip').evaluate(v => ({time:v.currentTime,paused:v.paused}));
+              if (introAfter.time <= introBefore.time || introAfter.paused) throw new Error('Uploaded intro video is not advancing');
+              console.log('PASS: uploaded intro video is playing',introBefore,introAfter);
+              const shader = await page.locator('#film').evaluate(el => {
+                const src = Array.from(document.scripts).map(s=>s.textContent).join('\\n');
+                return {canvas:!!el,gl:!!el.getContext('webgl'),screenBlend:src.includes('1.-(1.-still.rgb)*(1.-col)'),chromaKey:src.includes('smoothstep(.012,.19'),legacyCrack:src.includes("mode='tear'")};
+              });
+              if (!shader.gl || !shader.screenBlend || shader.chromaKey) throw new Error('Intro is not using the intended full-frame screen compositing');
+              console.log('intro compositing',shader);
               await page.waitForFunction(() => window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live'),null,{timeout:15000});
               console.log('PASS: camera permission request opens a live video track');
               await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('Camera live'),null,{timeout:30000});
-              const videoReady = await page.evaluate(() => ({readyState:document.querySelector('video')?.readyState,width:document.querySelector('video')?.videoWidth,height:document.querySelector('video')?.videoHeight}));
+              const videoReady = await page.evaluate(() => {const v=document.querySelector('video:not(.clip)');return {readyState:v?.readyState,width:v?.videoWidth,height:v?.videoHeight};});
               console.log('camera pipeline',videoReady);
               if (!videoReady.width || !videoReady.height) throw new Error('Camera video has no decoded frames');
               const canvasState = await page.locator('#film').evaluate(el => ({exists:!!el,opacity:getComputedStyle(el).opacity,alpha:el.getContext('webgl')?.getContextAttributes()?.alpha}));
