@@ -792,7 +792,7 @@ const CROWN_NOISE=`float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*4375
 float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
 float ord(vec2 u){return floor((abs(u.x-.5)*1.5+abs(u.y-.55)*.5)*11.)/11.;}`;
 // Texture anchor: the lower tips of the centre piece sit on the forehead.
-const AY=.43,RATIO=1400/2048,bend=x=>-x*x*.9;
+const CROP={x:.16,y:.035,w:.62,h:.73},AY=.43,RATIO=(1400*CROP.h)/(2048*CROP.w),bend=x=>-x*x*.9;
 function createCrown(THREE,url){
   const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(0,1,1,0,-10,10),rig=new THREE.Group();
   scene.add(rig);rig.visible=false;
@@ -806,9 +806,9 @@ function createCrown(THREE,url){
     void main(){
       vec2 w=vec2(nz(v*9.+vec2(0.,-t*1.3)),nz(v*9.+vec2(5.,-t)))-.5;
       float front=b*1.18-ord(v),rev=smoothstep(0.,.1,front),keep=smoothstep(g-.12,g+.02,nz(v*16.)*.9+.05);
-      vec3 c=texture2D(map,v+w*.006).rgb*rev;
+      vec2 uv=CROP.xy+v*CROP.zw;vec3 c=texture2D(map,clamp(uv+w*.006,CROP.xy,CROP.xy+CROP.zw)).rgb*rev;
       c+=c*vec3(1.6,.5,.4)*(1.-smoothstep(0.,.2,front))*(1.-step(1.,b));
-      vec3 fume=texture2D(map,clamp(v+w*.09-vec2(0.,.035),0.,1.)).rgb*rev*nz(v*5.-vec2(0.,t*.9))*.45;
+      vec3 fume=texture2D(map,clamp(uv+w*.09-vec2(0.,.035),CROP.xy,CROP.xy+CROP.zw)).rgb*rev*nz(v*5.-vec2(0.,t*.9))*.45;
       c=(c*(.92+.12*sin(t*3.+v.y*18.))+fume)*keep*(1.-g);
       c*=smoothstep(.015,.09,max(c.r,max(c.g,c.b)));
       gl_FragColor=vec4(c,clamp(c.r*.78,0.,.85));}`})));
@@ -826,7 +826,7 @@ function createCrown(THREE,url){
   const img=new Image();let disposed=false,texture=null;
   img.onload=()=>{if(disposed)return;
     const tx=new THREE.Texture(img);texture=tx;tx.colorSpace=THREE.SRGBColorSpace;tx.needsUpdate=true;u.map.value=tx;
-    const c=document.createElement('canvas');c.width=160;c.height=140;const x=c.getContext('2d');x.drawImage(img,0,0,160,140);
+    const c=document.createElement('canvas');c.width=160;c.height=140;const x=c.getContext('2d');x.drawImage(img,CROP.x*img.width,CROP.y*img.height,CROP.w*img.width,CROP.h*img.height,0,0,160,140);
     const d=x.getImageData(0,0,160,140).data,lit=[];
     for(let i=0;i<160*140;i++)if(d[i*4]>110&&d[i*4+3]>24)lit.push([(i%160+.5)/160,1-((i/160|0)+.5)/140]);
     total=Math.min(2600,lit.length);if(!total){const diag=document.getElementById('diag');if(diag)diag.textContent='Crown texture has no visible pixels: '+url;return;}
