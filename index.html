@@ -785,7 +785,7 @@ function follow(u,q,dt,snap){
   u.x+=(q.x-u.x)*a;u.y+=(q.y-u.y)*a;u.z+=(q.s-u.z)*(snap?1:a*.5);
 }
 
-const LOAD={ultra:{n:2600,face:1,hand:1,seg:1},high:{n:1800,face:1,hand:1,seg:1},balanced:{n:1100,face:2,hand:1,seg:2},performance:{n:600,face:3,hand:2,seg:3},safe:{n:350,face:3,hand:2,seg:4}};
+const LOAD={ultra:{n:2600,hand:1,seg:1},high:{n:1800,hand:1,seg:1},balanced:{n:1100,hand:1,seg:2},performance:{n:600,hand:2,seg:3},safe:{n:350,hand:2,seg:4}};
 function loop(now){
   raf=requestAnimationFrame(loop);
   const dt=Math.min(.05,(now-lastTime)/1000);lastTime=now;
