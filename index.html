@@ -83,7 +83,7 @@ background:none;text-shadow:0 1px 6px #000}
   <h2>Gestures</h2>
   <dl><dt>Fist</dt><dd>Chaos Blast</dd><dt>One open palm</dt><dd>Chaos Orb</dd><dt>Two open palms, apart</dt><dd>Chaos Shield</dd><dt>Palms close together</dt><dd>Rune Wall</dd><dt>Cupped, curved fingers</dt><dd>Chaos Bubble. Push toward the camera to throw it.</dd><dt>Index finger only</dt><dd>Energy stream</dd><dt>Thumb and index pinch</dt><dd>Energy point</dd></dl></div>
 </aside>
-<script>window.SCARLET_ASSETS={"cover.jpg":"cover.jpg","leather.jpg":"leather.jpg","rip.mp4":"rip-v3.mp4"}</script>
+<script>window.SCARLET_ASSETS={"cover.jpg":"cover.jpg","leather.jpg":"leather.jpg","rip.mp4":"Grimoire_book_awakening_with_magic_519da765.mp4"}</script>
 <script type="module">
 const $=id=>document.getElementById(id), say=t=>$('status').textContent=t;
 const CDN='https://cdn.jsdelivr.net/npm/';
@@ -792,7 +792,7 @@ const CROWN_NOISE=`float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*4375
 float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
 float ord(vec2 u){return floor((abs(u.x-.5)*1.5+abs(u.y-.55)*.5)*11.)/11.;}`;
 // Texture anchor: the lower tips of the centre piece sit on the forehead.
-const AY=.43,RATIO=900/1024,bend=x=>-x*x*.9;
+const AY=.43,RATIO=1400/2048,bend=x=>-x*x*.9;
 function createCrown(THREE,url){
   const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(0,1,1,0,-10,10),rig=new THREE.Group();
   scene.add(rig);rig.visible=false;
@@ -878,7 +878,7 @@ let crown,faces,frameNo=0,vfc=false,crownUntil=0,changed=0;
 async function loadCrown(FaceLandmarker,files,id){
   // Crown engine is embedded below in this module; no external crown.js runtime dependency.
   if(id!==session)return;
-  crown??=createCrown(THREE,'crown-simulated-test.png');
+  crown??=createCrown(THREE,'Celestial_crown_of_scarlet_energy_0ea38571_2K.png');
   const make=delegate=>FaceLandmarker.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:FACE},runningMode:'VIDEO',numFaces:1});
   const f=await make('GPU').catch(()=>make('CPU'));
   if(id!==session)return f.close();
