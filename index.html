@@ -795,6 +795,8 @@ float ord(vec2 u){return floor((abs(u.x-.5)*1.5+abs(u.y-.55)*.5)*11.)/11.;}`;
 const CROP={x:.16,y:.035,w:.62,h:.73},AY=.43,RATIO=(1400*CROP.h)/(2048*CROP.w),bend=x=>-x*x*.9;
 function createCrown(THREE,url){
   const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(0,1,1,0,-10,10),rig=new THREE.Group();
+  // Keep the overlay camera in front of the face-anchored planes; at z=0 the default camera clips them.
+  cam.position.set(0,0,5);cam.lookAt(0,0,0);
   scene.add(rig);rig.visible=false;
   const u={map:{value:null},t:{value:0},b:{value:0},g:{value:0},px:{value:3}};
   const blend={transparent:true,depthTest:false,depthWrite:false,blending:THREE.CustomBlending,blendSrc:THREE.OneFactor,blendDst:THREE.OneMinusSrcAlphaFactor,side:THREE.DoubleSide};
@@ -878,12 +880,12 @@ function createCrown(THREE,url){
         m.visible=lit>0&&fresh;if(!m.visible)return;
         const [iris,a,b,c,d]=i?[473,362,263,386,374]:[468,33,133,159,145];
         const p=V(face,iris,asp),wide=V(face,a,asp).distanceTo(V(face,b,asp)),open=V(face,c,asp).distanceTo(V(face,d,asp))/(wide||1);
-        m.position.set(p.x,p.y,.025);m.scale.set(wide*1.42,wide*1.42,1);
+        m.position.set(p.x,p.y,.08);m.quaternion.copy(quat);m.scale.set(wide*1.65,wide*1.65,1);
         m.material.uniforms.a.value=Math.min(1,lit*1.7)*Math.max(0,Math.min(1,(open-.08)*9));
       });
       if(fresh){
         const ml=V(face,61,asp),mr=V(face,291,asp),up=V(face,13,asp),chin=V(face,152,asp),mw=ml.distanceTo(mr),mc=up.clone().lerp(chin,.42);
-        mc.z+=.035;mouthMask.position.copy(mc);mouthMask.quaternion.copy(quat);mouthMask.scale.set(mw*1.8,mw*1.02,1);
+        mc.z+=.10;mouthMask.position.copy(mc);mouthMask.quaternion.copy(quat);mouthMask.scale.set(mw*2.05,mw*1.18,1);
         mouthMask.material.uniforms.a.value=lit*.96;mouthMask.visible=lit>.015;
       }else mouthMask.visible=false;
     },
