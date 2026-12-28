@@ -48,6 +48,13 @@ jobs:
                   window.__scarletCameraStream = stream;
                   return stream;
                 };
+                // The app intentionally keeps its camera video detached from the DOM;
+                // capture the real element when its play() method is invoked.
+                const originalPlay = HTMLMediaElement.prototype.play;
+                HTMLMediaElement.prototype.play = function(...args) {
+                  if (this.srcObject instanceof MediaStream) window.__scarletCameraVideo = this;
+                  return originalPlay.apply(this,args);
+                };
               });
               const page = await context.newPage();
               const errors = [];
@@ -88,9 +95,9 @@ jobs:
               await page.waitForFunction(() => window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live'),null,{timeout:15000});
               console.log('PASS: camera permission request opens a live video track');
               await page.waitForFunction(() => document.querySelector('#status')?.textContent.includes('Camera live'),null,{timeout:30000});
-              const videoReady = await page.evaluate(() => {const v=document.querySelector('video:not(.clip)');return {readyState:v?.readyState,width:v?.videoWidth,height:v?.videoHeight};});
+              const videoReady = await page.evaluate(() => {const v=window.__scarletCameraVideo;return {exists:!!v,readyState:v?.readyState,width:v?.videoWidth,height:v?.videoHeight,paused:v?.paused,trackLive:window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live')};});
               console.log('camera pipeline',videoReady);
-              if (!videoReady.width || !videoReady.height) throw new Error('Camera video has no decoded frames');
+              if (!videoReady.exists || !videoReady.width || !videoReady.height || videoReady.readyState<2 || videoReady.paused || !videoReady.trackLive) throw new Error('Camera video has no decoded frames');
               const canvasState = await page.locator('#film').evaluate(el => ({exists:!!el,opacity:getComputedStyle(el).opacity,alpha:el.getContext('webgl')?.getContextAttributes()?.alpha}));
               if (!canvasState.alpha) throw new Error('Opening film canvas is not alpha composited');
               console.log('film canvas',canvasState,'runtime errors',errors);
