@@ -1,8 +1,6 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta http-equiv="Content-Security-Policy" content="object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="no-referrer">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>The Scarlet Grimoire: Ayaan’s Scarlet Chaos Magic Cam</title>
@@ -51,9 +49,10 @@ background:none;text-shadow:0 1px 6px #000}
 .lx #start::before{content:'';position:absolute;inset:0;border-radius:50%;background:conic-gradient(#ff2a40 var(--p,0%),#d9a0a055 0);-webkit-mask:radial-gradient(closest-side,#0000 calc(100% - 4px),#000 calc(100% - 3px));mask:radial-gradient(closest-side,#0000 calc(100% - 4px),#000 calc(100% - 3px))}
 .lx #start:hover{box-shadow:none}
 .lx #start:focus-visible{outline:2px solid #ff4d8d}
-.lx #start::before{opacity:0}
-.lx #start:hover{outline:0;border:0;box-shadow:none;background:transparent}
 </style>
+<link rel="preload" as="image" href="cover.jpg">
+<style>body.intro aside{visibility:hidden}#boot{position:fixed;left:50%;bottom:calc(64px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;color:#ffd5dc;text-shadow:0 0 12px #ff1744;pointer-events:none;text-align:center}</style>
+<style>html,body{overscroll-behavior:none}#start{touch-action:none;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}</style>
 </head>
 <body>
 <section id="land">
@@ -65,7 +64,7 @@ background:none;text-shadow:0 1px 6px #000}
   <p id="err" role="alert"></p>
 </section>
 <pre id="scw-diagnostics" hidden style="position:fixed;left:8px;top:8px;z-index:3;margin:0;padding:8px;background:#000c;color:#9f9;font:11px monospace;pointer-events:none"></pre>
-<canvas id="leather"></canvas>
+<canvas id="leather"></canvas><div id="boot" role="status"></div>
 <main><canvas id="view"></canvas></main>
 <aside class="min">
   <div id="gesture" aria-live="polite">Calm</div>
@@ -84,10 +83,12 @@ background:none;text-shadow:0 1px 6px #000}
   <h2>Gestures</h2>
   <dl><dt>Fist</dt><dd>Chaos Blast</dd><dt>One open palm</dt><dd>Chaos Orb</dd><dt>Two open palms, apart</dt><dd>Chaos Shield</dd><dt>Palms close together</dt><dd>Rune Wall</dd><dt>Cupped, curved fingers</dt><dd>Chaos Bubble. Push toward the camera to throw it.</dd><dt>Index finger only</dt><dd>Energy stream</dd><dt>Thumb and index pinch</dt><dd>Energy point</dd></dl></div>
 </aside>
+<script>window.SCARLET_ASSETS={"cover.jpg":"cover.jpg","leather.jpg":"leather.jpg","rip.mp4":"rip-v3.mp4"}</script>
 <script type="module">
 const $=id=>document.getElementById(id), say=t=>$('status').textContent=t;
 const CDN='https://cdn.jsdelivr.net/npm/';
-const EMB=window.SCARLET_ASSETS||{},asset=n=>EMB[n]||'scarlet-grimoire-assets/'+n;
+const EMB=window.SCARLET_ASSETS,asset=n=>EMB[n];
+const FACE='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 const MODEL='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
 const FRAG=`
@@ -317,7 +318,7 @@ void main(){
  vec3 glow=ramp(e)*(1.-exp(-e*1.7))*(1.+.3*smoothstep(1.,3.,e));
  gl_FragColor=vec4(1.-(1.-bg)*(1.-clamp(glow,0.,1.)),1.);}`;
 
-let THREE,HandLandmarker,FilesetResolver,ImageSegmenter,renderer,scene,cam,uni,tex,video,stream,tracker,audio,master,hum,raf,session=0,muted=false;
+let FaceClass,THREE,HandLandmarker,FilesetResolver,ImageSegmenter,renderer,scene,cam,uni,tex,video,stream,tracker,audio,master,hum,raf,session=0,muted=false;
 let seg,maskTex,maskBuf,rt,gScene,gCam,shards=[],gu,hit=99,lastHit=-9999,realmOn=false,fresh=true,track2={},state='none',cand='none',since=0,blocked=null,lastBlast=0,lastTime=0,lastVideo=-1,hands=[],frames=0,clock=0,scale=1,oct=4,lost=0;
 const fresh0=()=>({w:0,x:0,y:0,r:.1,held:0,fly:0,cool:0,cupAt:0,vx:0,vy:0});
 let glError='none',fps=0,dbgAt=0;
@@ -530,7 +531,7 @@ function segment(now){
 
 async function setup(){
   if(renderer)return;
-  [THREE,{HandLandmarker,FilesetResolver,ImageSegmenter}]=await Promise.all([
+  [THREE,{HandLandmarker,FilesetResolver,ImageSegmenter,FaceLandmarker:FaceClass}]=await Promise.all([
     import(CDN+'three@0.160.0/build/three.module.js'),
     import(CDN+'@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs')]);
   try{renderer=new THREE.WebGLRenderer({canvas:$('view'),powerPreference:'high-performance'});}
@@ -586,7 +587,7 @@ function draw(target){renderer.setRenderTarget(target);renderer.render(scene,cam
 
 function initAudio(){
   if(audio){audio.resume();return;}
-  audio=new AudioContext();
+  audio=new(window.AudioContext||window.webkitAudioContext)();
   master=audio.createGain();master.gain.value=muted?0:.5;master.connect(audio.destination);
   hum=audio.createGain();hum.gain.value=0;
   const lp=audio.createBiquadFilter();lp.type='lowpass';lp.frequency.value=260;lp.connect(hum).connect(master);
@@ -600,16 +601,20 @@ function tone(from,to,len,vol,type='sine'){
   o.connect(g).connect(master);o.start(n);o.stop(n+len);
 }
 
-const fail=m=>{leather?.reset();$('err').textContent=m;$('land').hidden=false;$('start').textContent='TRY AGAIN';};
+const fail=m=>{$('boot').textContent='';leather?.reset();$('err').textContent=m;$('land').hidden=false;$('start').textContent='TRY AGAIN';};
 
 async function start(){
   const id=++session;
   leather?.wake(true);
   $('start').disabled=true;$('err').textContent='Summoning…';
   try{
-    initAudio();
+    const intro=leather?.intro();initAudio();
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('Camera needs localhost or HTTPS.');
-    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',...(TIERS.indexOf(tier())<2?{width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:60}}:{width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}})}});
+    await intro;
+    if(id!==session)return;
+    loadBook();$('boot').textContent='Opening the realm… allow camera access';
+    const phone=matchMedia('(pointer:coarse)').matches;
+    const s=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:phone?1280:1920},height:{ideal:phone?720:1080},frameRate:{ideal:phone?30:60}}}).catch(e=>{if(e.name!=='OverconstrainedError')throw e;return navigator.mediaDevices.getUserMedia({video:true});});
     if(id!==session){s.getTracks().forEach(x=>x.stop());return;}
     stream=s;$('stop').disabled=false;
     s.getVideoTracks()[0].onended=()=>{stop();fail('The camera disconnected.');};
@@ -623,14 +628,15 @@ async function start(){
     tracker=tr;
     $('diag').textContent='Loading realm segmentation…';
     const mkSeg=delegate=>ImageSegmenter.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
-    mkSeg('GPU').catch(()=>mkSeg('CPU'))
+    setTimeout(()=>{if(id===session&&FaceClass)loadCrown(FaceClass,files,id).catch(e=>$('diag').textContent='Crown unavailable: '+e.message);},800);
+    setTimeout(()=>{if(id===session)mkSeg('GPU').catch(()=>mkSeg('CPU'))
       .then(x=>{if(id!==session)return x.close();seg=x;$('diag').textContent='';})
-      .catch(e=>{$('diag').textContent='Realm unavailable: '+e.message;});
-    if(video.requestVideoFrameCallback){const v=video,tick=()=>{if(id!==session)return;fresh=true;v.requestVideoFrameCallback(tick);};v.requestVideoFrameCallback(tick);}
+      .catch(e=>{$('diag').textContent='Realm unavailable: '+e.message;});},2500);
+    vfc=false;if(video.requestVideoFrameCallback){const v=video,tick=()=>{if(id!==session)return;fresh=true;vfc=true;v.requestVideoFrameCallback(tick);};v.requestVideoFrameCallback(tick);}
     tex=new THREE.VideoTexture(video);uni.vid.value=tex;
     uni.asp.value=video.videoWidth/video.videoHeight;
     applyQuality();
-    leather?leather.tear():$('land').hidden=true;$('view').classList.add('on');$('err').textContent='';
+    $('boot').textContent='';leather?leather.open():$('land').hidden=true;$('view').classList.add('on');$('err').textContent='';
     say('Camera live. Show your hands.');
     lastTime=clock=performance.now();frames=0;lastVideo=-1;
     raf=requestAnimationFrame(loop);
@@ -640,17 +646,16 @@ async function start(){
     const why=(e.name==='NotAllowedError'?'Camera permission was denied. Allow it from the address bar, then try again.'
       :e.name==='NotFoundError'?'No camera was found. Connect one, then try again.'
       :e.name==='NotReadableError'?'The camera is busy. Close other apps using it, then try again.'
-      :/dynamically imported|Failed to fetch|Importing a module/i.test(e.message)?'Could not download the camera libraries. Check your connection, then reload the page.'
       :'Could not start: '+e.message);
-    leather?.preview?leather.preview(()=>fail(why)):fail(why);
+    fail(why);
   }finally{$('start').disabled=false;}
 }
 
 function stop(){
-  session++;cancelAnimationFrame(raf);
+  $('boot').textContent='';session++;cancelAnimationFrame(raf);
   stream?.getTracks().forEach(x=>x.stop());stream=null;
   if(video){video.srcObject=null;video=null;}
-  tracker?.close();tracker=null;seg?.close();seg=null;track2={};$('diag').textContent='';
+  tracker?.close();tracker=null;seg?.close();seg=null;faces?.close();faces=null;crown=null;track2={};$('diag').textContent='';
   clear();blocked=null;tex?.dispose();tex=null;
   $('view').classList.remove('on');$('stop').disabled=true;$('land').hidden=false;$('err').textContent='';leather?.reset();
   say('Camera off');audio?.suspend();
@@ -781,11 +786,30 @@ function follow(u,q,dt,snap){
   u.x+=(q.x-u.x)*a;u.y+=(q.y-u.y)*a;u.z+=(q.s-u.z)*(snap?1:a*.5);
 }
 
+const LOAD={ultra:{n:2600,face:1,hand:1,seg:1},high:{n:1800,face:1,hand:1,seg:1},balanced:{n:1100,face:2,hand:1,seg:2},performance:{n:600,face:3,hand:2,seg:3},safe:{n:350,face:3,hand:2,seg:4}};
+let crown,faces,frameNo=0,vfc=false,crownUntil=0,changed=0;
+async function loadCrown(FaceLandmarker,files,id){
+  const {createCrown}=await import('./crown.js');
+  crown??=createCrown(THREE,'crown-v1.webp');
+  const make=delegate=>FaceLandmarker.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:FACE},runningMode:'VIDEO',numFaces:1});
+  const f=await make('GPU').catch(()=>make('CPU'));
+  if(id!==session)return f.close();
+  faces=f;
+}
+function crownStep(dt,now,newFrame){
+  if(!crown)return;
+  const active=state==='bubble';if(active)crownUntil=now+1500;
+  if(faces&&newFrame&&now<crownUntil&&frameNo%LOAD[tier()].face===0)
+    try{crown.setFace(faces.detectForVideo(video,now+.2).faceLandmarks?.[0],now);}
+    catch(e){$('diag').textContent='Crown stopped: '+e.message;faces=null;}
+  crown.update(dt,now,active,uni.asp.value,renderer.domElement.height,LOAD[tier()].n);
+  if(crown.state().build){renderer.autoClear=false;renderer.render(crown.scene,crown.cam);renderer.autoClear=true;}
+}
 function loop(now){
   raf=requestAnimationFrame(loop);
   const dt=Math.min(.05,(now-lastTime)/1000);lastTime=now;
-  const newFrame=video.readyState>1&&(video.requestVideoFrameCallback?fresh:video.currentTime!==lastVideo);fresh=false;
-  try{if(newFrame&&now-tracked>=[0,0,30,45,60][TIERS.indexOf(tier())]){tracked=now;track(now);lost=0;}}
+  const newFrame=video.readyState>1&&(vfc?fresh:video.currentTime!==lastVideo);fresh=false;if(newFrame)frameNo++;
+  try{if(newFrame&&frameNo%LOAD[tier()].hand===0){track(now);lost=0;}else if(newFrame)lastVideo=video.currentTime;}
   catch(e){say('Tracking error: '+e.message);if(++lost>30){stop();fail('Hand tracking failed. Try again.');return;}}
   const W=uni.W.value,A=uni.A.value,B=uni.B.value,ox=A.x,oy=A.y;
   const two=state==='shield'||state==='wall';
@@ -809,7 +833,7 @@ function loop(now){
   uni.sAge.value=shieldOn?uni.sAge.value+dt:(uni.W.value.z<.02?0:uni.sAge.value);
   if(shieldOn&&hands.length>1){const near=Math.max(0,Math.min(1,((hands[0].s+hands[1].s)/2-.18)/.1));uni.cov.value+=(near-uni.cov.value)*(1-Math.exp(-dt*4));}
   if(shieldOn&&!ready)uni.hasMask.value=0;
-  if(newFrame&&seg&&(realmOn||r>.01||shieldOn))try{segment(now+.1);}catch(e){$('diag').textContent='Realm stopped: '+e.message;seg=null;}
+  if(newFrame&&frameNo%LOAD[tier()].seg===0&&seg&&(realmOn||r>.01||shieldOn))try{segment(now+.1);}catch(e){$('diag').textContent='Realm stopped: '+e.message;seg=null;}
   if(hands.length>1){const [a,b]=hands,m=uni.par.value;
     uni.spread.value+=(Math.max(.75,Math.min(1.4,.6+Math.abs(a.x-b.x)*.7))-uni.spread.value)*.08;
     m.x+=(((a.x+b.x)/2-uni.asp.value/2)*.08-m.x)*.06;m.y+=(((a.y+b.y)/2-.5)*.08-m.y)*.06;}
@@ -831,20 +855,21 @@ function loop(now){
   runeStep(dt);
   if(glassStep(dt)){draw(rt);renderer.setRenderTarget(null);renderer.render(gScene,gCam);}
   else draw(null);
+  crownStep(dt,now,newFrame);
   debug(now);
   if(++frames&&now-clock>2000){
     fps=frames*1000/(now-clock);frames=0;clock=now;
     if(fps<28){slow++;quick=0;}else if(fps>52){quick++;slow=0;}else slow=quick=0;
     if($('quality').value==='auto'){
-      if(slow>=2&&auto<4){auto++;slow=0;applyQuality();}
-      else if(quick>=8&&auto>0){auto--;quick=0;applyQuality();}
-      $('qnote').textContent=`Auto: ${tier()}, ${(1000/fps).toFixed(1)} ms per frame`;
+      if(now-changed<6000){}else if(slow>=2&&auto<4){auto++;slow=0;changed=now;applyQuality();}
+      else if(quick>=8&&auto>0){auto--;quick=0;changed=now;applyQuality();}
+      $('qnote').textContent='Auto: '+tier();
     }else $('qnote').textContent=slow>=2?'Running slowly. Try a lower quality.':'';
     say(`${Math.round(fps)} FPS. ${hands.length} hand${hands.length===1?'':'s'} seen.`);
   }
 }
 
-let charge=0,tracked=0;
+let charge=0;
 async function grimoire(){
   const T=await import(CDN+'three@0.160.0/build/three.module.js'),cv=$('leather');
   const R=new T.WebGLRenderer({canvas:cv,alpha:true,antialias:true});
@@ -943,6 +968,7 @@ async function grimoire(){
     fire.position.z=-600;S.add(fire);mode='idle';cv.hidden=false;loop2(performance.now());
   }
   function loop2(now){
+    if(filmPlaying){raf2=requestAnimationFrame(loop2);return;}
     const s=mode==='tear'?(now-t0)/1000:0,woke=mode==='idle'?0:(now-glowT)/1000,front=mats[0],awake=mode!=='idle'||hover;
     front.emissiveIntensity=mode==='idle'?.015+.015*Math.sin(now/900)+charge*(1.3+.3*Math.sin(now/90)):1.2+.4*Math.sin(now/110);
     mats[2].opacity=clamp((s-.9)*2);
@@ -962,32 +988,31 @@ async function grimoire(){
     if(s>4.1){mode='gone';cv.hidden=true;return;}
     raf2=requestAnimationFrame(loop2);
   }
-  try{const m=EMB['leather.jpg']?{maps:{color:'leather.jpg'}}:await(await fetch('scarlet-grimoire-assets/manifest.json')).json();
+  try{const m={maps:{color:'leather.jpg'}};
     await Promise.all(Object.entries(m.maps||{}).map(async([k,u])=>{const i=new Image();i.src=asset(u);await i.decode();photo[k]=i;}));}catch{}
   await document.fonts.load('700 40px Cinzel').catch(()=>{});
   build();$('land').classList.add('lx');
   addEventListener('resize',()=>{if(mode==='idle')build();});
-  const b=$('start');b.onpointerenter=b.onpointerdown=b.onfocus=()=>hover=1;b.onpointerleave=b.onblur=()=>hover=0;
-  leather={wake(){if(mode==='gone')build();mode='wake';glowT=performance.now();},
+  const b=$('start');['pointerenter','pointerdown','focus'].forEach(e=>b.addEventListener(e,()=>hover=1));['pointerleave','blur'].forEach(e=>b.addEventListener(e,()=>hover=0));
+  book3d={wake(){if(mode==='gone')build();mode='wake';glowT=performance.now();},
     tear(){mode='tear';t0=performance.now()+600;$('land').hidden=true;tone(70,30,2.5,.8,'sawtooth');for(let i=0;i<18;i++)hitSound(300+Math.random()*1500,.18,.5,Math.random(),.6+Math.random()*1.4);
       if(matchMedia('(prefers-reduced-motion:reduce)').matches)t0-=4000;},
     reset(){$('start').textContent='SUMMON THE CAMERA';if(mode!=='idle')build();}};
 }
-grimoire().catch(e=>console.warn('Leather cover unavailable',e)).then(film);
+let book3d,filmPlaying=false;
 const QUALITY={ultra:[2,Math.min(devicePixelRatio,1.5),5],high:[1.5,1,5],balanced:[1.25,.8,4],performance:[1,.6,3],safe:[.75,.45,3]},TIERS=Object.keys(QUALITY);
-let auto=(navigator.hardwareConcurrency||4)>=8?1:2,slow=0,quick=0;
+let auto=(navigator.hardwareConcurrency||4)>=8&&(navigator.deviceMemory||8)>4?1:2,slow=0,quick=0;
 function tier(){const v=$('quality').value;return v==='auto'?TIERS[auto]:v;}
 function applyQuality(){if(!uni)return;[,scale,oct]=QUALITY[tier()];uni.oct.value=oct;resize();}
+let bookP;const loadBook=()=>bookP??=grimoire().catch(e=>console.warn('Leather cover unavailable',e));
 function film(){
-  const base=leather||{wake(){},tear(){$('land').hidden=true;},reset(){}};
+  const base={wake(){book3d?.wake();},tear(){book3d?book3d.tear():$('land').hidden=true;},reset(){book3d?.reset();}};
   const cv=document.createElement('canvas'),flash=document.createElement('div'),skip=document.createElement('button');
   cv.id='film';flash.id='flash';skip.id='skip';skip.textContent='Skip intro';skip.hidden=true;$('leather').after(cv,flash,skip);
   const gl=cv.getContext('webgl');if(!gl)return;
-  cv.addEventListener('webglcontextlost',e=>{e.preventDefault();cv.style.opacity=0;$('err').textContent='Graphics were reset. Recovering…';});
-  cv.addEventListener('webglcontextrestored',()=>{if(!stream)location.reload();});
   const sh=(t,src)=>{const o=gl.createShader(t);gl.shaderSource(o,src);gl.compileShader(o);return o;},pr=gl.createProgram();
   gl.attachShader(pr,sh(gl.VERTEX_SHADER,'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
-  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;uniform sampler2D v,c;uniform vec2 res;uniform float bh,p,t,m,q;uniform vec3 ptr;
+  gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,`precision highp float;uniform sampler2D v,c;uniform vec2 res;uniform float bh,p,t,m,q;
   float h(vec2 v){return fract(sin(dot(v,vec2(12.9,78.2)))*43758.5);}
   float nz(vec2 v){vec2 i=floor(v),f=fract(v);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
   const vec4 CB=vec4(.3047,.0745,.6898,.9268),VB=vec4(.3125,.05,.687,.951);
@@ -1000,24 +1025,13 @@ function film(){
     vec2 u=map(CB,vec2(2048,1152),s+warp);float d=box(CB,vec2(2048,1152),u),in1=1.-smoothstep(-2.,1.,d);
     vec3 art=texture2D(c,u).rgb;
     float shade=.93*exp(-max(d,0.)/(bh*.1));
-    float seal=smoothstep(.295,.27,r);
-    float groove=0.,halo=0.;
-    if(seal>0.){float nl[8],mean=0.;for(int i=0;i<8;i++){float k=float(i)*.785;nl[i]=dot(texture2D(c,u+vec2(cos(k),sin(k)*1.78)*.0032).rgb,vec3(.33));mean+=nl[i]*.125;}
-    groove=seal*smoothstep(.012,.05,mean-dot(art,vec3(.33)));
-    for(int i=0;i<8;i++)halo+=smoothstep(.012,.05,mean-nl[i])*.125;halo*=seal;}
-    float slit=seal*smoothstep(.22,.42,art.r-art.g*1.7);
-    float a0=fract(atan(-d2.x,-d2.y)/6.28318),sweep=clamp((p-.18)/.75,0.,1.)*1.08;
-    float lit=smoothstep(a0,a0+.08,sweep)*step(.001,sweep);
-    
-    float near=exp(-dot(d2-ptr.xy,d2-ptr.xy)*45.)*ptr.z;
-    float beat=.92+.08*sin(t*3.-r*22.);
-    float swirl=.6+.4*sin(g*3.-t*4.+r*120.);
-    float hot=smoothstep(.55,.75,p);
-    vec3 fire=vec3(1.,.09,.17)*(groove*(lit*.82*beat+near*.55)+halo*(lit*.4+near*.2)+slit*(.3+.15*sin(t*2.)+p*.6)
-      +exp(-r*r*14.)*lit*p*.22+exp(-r*r*1400.)*(.12+.1*sin(t*1.6)+near+p*1.2*swirl))
-      +vec3(1.,.82,.8)*exp(-r*r*5200.)*hot*1.6;
-    float dim=.5*smoothstep(.3,.7,p),flare=.16*exp(-pow((p-.24)/.09,2.));
-    vec4 still=mix(vec4(vec3(flare),shade+(1.-shade)*max(dim,flare)),vec4(art*(1.-dim*.35),1.),in1);still.rgb+=fire;
+    float lum=dot(art,vec3(.33)),seal=smoothstep(.34,.28,r);
+    float groove=seal*smoothstep(.17,.06,lum)*smoothstep(p*.36,p*.36-.05,r)*step(.001,p);
+    float slit=seal*smoothstep(.12,.35,art.r-art.g*1.7);
+    float ang=g*9.+sin(r*23.-t*2.)*.9+sin(r*57.+g*4.)*.45;
+    float vein=pow(abs(cos(ang*.5)),60.)*smoothstep(p*1.3,0.,r)*p*smoothstep(.02,.2,r);
+    vec3 fire=vec3(1.,.07,.12)*(groove*(1.+.35*sin(t*9.-r*30.))+slit*(.45+.35*sin(t*2.)+p)+vein*.75+exp(-r*r*9.)*p*.3+exp(-r*r*1800.)*p*2.);
+    vec4 still=mix(vec4(0.,0.,0.,shade),vec4(art,1.),in1);still.rgb+=fire;
     vec2 w=map(VB,vec2(1280,720),s);float dv=box(VB,vec2(1280,720),w),in2=1.-smoothstep(-2.,1.,dv);
     vec3 col=texture2D(v,clamp(w,0.,1.)).rgb;vec2 e=smoothstep(0.,.09,w)*smoothstep(0.,.09,1.-w);
     float a=max(in2,smoothstep(.07,.9,1.-min(col.r,min(col.g,col.b)))*e.x*e.y);
@@ -1036,55 +1050,55 @@ function film(){
   const setup2=unit=>{gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,gl.createTexture());
   for(const [k,x] of [['WRAP_S','CLAMP_TO_EDGE'],['WRAP_T','CLAMP_TO_EDGE'],['MIN_FILTER','LINEAR']])gl.texParameteri(gl.TEXTURE_2D,gl['TEXTURE_'+k],gl[x]);};setup2(1);setup2(0);
   const art=new Image();let ready=false,m=0,last=0,charging=false;
-  art.onload=()=>{gl.activeTexture(gl.TEXTURE1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,art);gl.activeTexture(gl.TEXTURE0);ready=true;};let tries=0;art.onerror=()=>{if(tries++<2){setTimeout(()=>art.src=asset('cover.jpg'),800*tries);return;}lost=true;$('err').textContent='cover.jpg is missing, so your book cannot be shown.';};art.src=asset('cover.jpg');
-  const U=n=>gl.getUniformLocation(pr,n),loc={res:U('res'),bh:U('bh'),p:U('p'),t:U('t'),m:U('m'),q:U('q'),ptr:U('ptr')};
-  let px=9,py=9,near=0;addEventListener('pointermove',e=>{px=e.clientX;py=e.clientY;});addEventListener('pointerdown',e=>{px=e.clientX;py=e.clientY;});gl.uniform1i(U('v'),0);gl.uniform1i(U('c'),1);
-  let lost=false;const clip=(name,book,key)=>{const v=document.createElement('video');v.className='clip';v.hidden=true;document.body.append(v);v.muted=true;v.playsInline=true;v.preload='auto';const src=asset(name+'.mp4'),bad=()=>{lost=true;v.dispatchEvent(new Event('error'));};if(src.startsWith('data:'))v.src=src;else{const get=n=>fetch(src).then(r=>{if(!r.ok)throw 0;return r.blob();}).then(b=>v.src=URL.createObjectURL(b)).catch(()=>n<2?setTimeout(get,800*(n+1),n+1):bad());get(0);}return{v,book,key};};
+  art.onload=()=>{gl.activeTexture(gl.TEXTURE1);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,art);gl.activeTexture(gl.TEXTURE0);ready=true;$('land').classList.add('lx');$('start').textContent='Tap the seal';};art.src=asset('cover.jpg');
+  const U=n=>gl.getUniformLocation(pr,n),loc={res:U('res'),bh:U('bh'),p:U('p'),t:U('t'),m:U('m'),q:U('q')};gl.uniform1i(U('v'),0);gl.uniform1i(U('c'),1);
+  const clip=(name,book,key)=>{const v=document.createElement('video');v.className='clip';v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';document.body.append(v);v.muted=true;v.playsInline=true;v.preload='auto';return{v,book,key};};
   const rip=clip('rip',[.3125,.05,.687,.951],1);
-  let on=true,after=null,timer,holding=false,tearing=false,p=0,rs=1,ema=16,since=0,prev=0;
-  rip.v.addEventListener('loadedmetadata',()=>rip.v.currentTime=1.6);
-  function draw(){
+  rip.v.src=asset('rip.mp4');
+  rip.v.addEventListener('canplaythrough',()=>{if(!tearing)loadBook();},{once:true});setTimeout(()=>{if(!tearing)loadBook();},5000);
+  let tapAt=0,timed=true;
+  let ended=null,shown=-1,on=true,timer,holding=false,tearing=false,p=0;
+    function draw(){
     requestAnimationFrame(draw);
     if(!on)return;
-    const W=innerWidth,H=innerHeight,q=Math.min(devicePixelRatio,2),bh=Math.min(H*.86,W*.92/.78),v=rip.v,cap=QUALITY[tier()][0],dq=Math.min(q,cap)*rs,t=performance.now()/1000;
+    const W=innerWidth,H=innerHeight,q=Math.min(devicePixelRatio,2),bh=Math.min(H*.86,W*.92/.78),v=rip.v,cap=tearing&&matchMedia('(pointer:coarse)').matches?1:QUALITY[tier()][0],dq=Math.min(q,cap),t=performance.now()/1000;
     $('land').style.setProperty('--bh',bh+'px');
-    if(tearing&&(v.currentTime>6.5||v.ended))finish();
-    const dt=Math.min(.1,t-last);last=t;p=Math.max(0,Math.min(1,p+(charging?dt/3.8:-dt*2)));m=tearing?Math.min(1,m+dt*2):0;charge=p;
+    if(tearing&&(v.currentTime>4.9||v.ended))finish();
+    const dt=Math.min(.1,t-last);last=t;p=Math.max(0,Math.min(1,p+(charging?dt/2.2:-dt*2)));m=tearing&&(m>0||v.currentTime>0)?1:0;charge=p;
     if(charging&&!tearing&&Math.random()<p*.07)hitSound(180+Math.random()*500,.09,.3*p,.5);$('start').style.setProperty('--p',p*100+'%');
     hum&&!tearing&&hum.gain.setTargetAtTime(.2*p*(holding?1:0),audio.currentTime,.1);
     if(!on||!ready)return;
-    const ms=performance.now(),gap=ms-prev;prev=ms;if(gap<250)ema+=(gap-ema)*.05;
-    if($('quality').value!=='auto')rs=1;else if(ms-since>2000){if(ema>24&&rs>.55){rs-=.15;since=ms;}else if(ema<18&&rs<1&&ms-since>8000){rs+=.15;since=ms;}}
     if(cv.width!==Math.round(W*dq)||cv.height!==Math.round(H*dq)){cv.width=Math.round(W*dq);cv.height=Math.round(H*dq);gl.viewport(0,0,cv.width,cv.height);}
-    const vid=m>0&&v.readyState>=2;if(vid)gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,v);
+    const vid=m>0&&v.readyState>=2;if(vid&&v.currentTime!==shown){shown=v.currentTime;gl.texImage2D(gl.TEXTURE_2D,0,gl.RGB,gl.RGB,gl.UNSIGNED_BYTE,v);}
     gl.uniform2f(loc.res,cv.width,cv.height);gl.uniform1f(loc.bh,bh*dq*(1+.006*Math.sin(t*1.6)+.025*p));
-    gl.uniform1f(loc.p,p);gl.uniform1f(loc.t,t%600);gl.uniform1f(loc.q,[4,3,2,1,1][TIERS.indexOf(tier())]);gl.uniform1f(loc.m,vid?m:0);
-    const dx=(px-W*.5)/bh,dy=(py-H*.47)/bh-.086;near+=((Math.hypot(dx,dy)<.45?1:0)-near)*.15;gl.uniform3f(loc.ptr,dx,dy,near);gl.drawArrays(gl.TRIANGLES,0,3);
+    gl.uniform1f(loc.p,p);gl.uniform1f(loc.t,t%600);gl.uniform1f(loc.q,[4,3,2,1,1][TIERS.indexOf(tier())]);gl.uniform1f(loc.m,vid?m:0);gl.drawArrays(gl.TRIANGLES,0,3);
+    if(vid&&!timed){timed=true;window.sealMs=Math.round(performance.now()-tapAt);
+      if(/[?&]timing/.test(location.search)){const o=$('sealms')||document.body.appendChild(Object.assign(document.createElement('div'),{id:'sealms'}));
+        o.style.cssText='position:fixed;left:8px;top:8px;z-index:9;background:#000c;color:#fff;padding:6px 10px';o.textContent='Tap to first frame: '+window.sealMs+' ms';}}
   }
   const show=x=>{on=x;cv.hidden=!x;};
   function finish(){
     if(!on)return;
-    clearTimeout(timer);show(false);rip.v.pause();skip.hidden=true;
+    clearTimeout(timer);show(false);filmPlaying=false;document.body.classList.remove('intro');rip.v.pause();skip.hidden=true;
     flash.style.transition='none';flash.style.opacity=1;void flash.offsetWidth;flash.style.transition='';flash.style.opacity=0;
-    if(after){const f=after;after=null;return f();}
-    base.tear();
+    const d=ended;ended=null;d?.();
   }
   skip.onclick=finish;rip.v.onerror=()=>{if(tearing)finish();};
-  const rest=()=>{after=null;clearTimeout(timer);holding=tearing=charging=false;p=charge=0;rip.v.pause();if(rip.v.readyState)rip.v.currentTime=1.6;skip.hidden=true;flash.style.opacity=0;show(true);};
+  const rest=()=>{const d=ended;ended=null;d?.();filmPlaying=false;document.body.classList.remove('intro');shown=-1;clearTimeout(timer);holding=tearing=charging=false;p=charge=0;rip.v.pause();if(rip.v.readyState)rip.v.currentTime=0;skip.hidden=true;flash.style.opacity=0;show(true);};
   leather={wake(){base.wake();},
-    tear(){$('land').hidden=true;if(lost||matchMedia('(prefers-reduced-motion:reduce)').matches)return finish();
-      tearing=true;skip.hidden=false;rip.v.muted=muted;
+    tear(){$('land').hidden=true;tearing=true;timed=false;if(!tapAt)tapAt=performance.now();filmPlaying=true;document.body.classList.add('intro');skip.hidden=false;rip.v.muted=muted||navigator.userActivation?.isActive===false;
       rip.v.play().catch(()=>{rip.v.muted=true;rip.v.play().catch(finish);});timer=setTimeout(finish,9000);},
     reset(){rest();base.reset();},
-    preview(done){after=done;this.tear();}
+    intro(){return new Promise(r=>{ended=r;this.tear();});},
+    open(){base.tear();}
   };
-  const b=$('start');b.textContent='Hold the seal';
-  const press=()=>{if(holding||b.disabled)return;holding=charging=true;initAudio();rip.v.muted=true;rip.v.play().then(()=>{if(!tearing){rip.v.pause();rip.v.currentTime=1.6;}}).catch(()=>{});};
-  const release=()=>{if(!holding)return;holding=false;start();};
-  const cancel=()=>{if(!holding)return;rest();base.reset();};
-  b.onclick=e=>{if(!e.detail){press();release();}};
-  b.onpointerdown=e=>{if(e.button)return;b.setPointerCapture(e.pointerId);press();};
-  b.onpointerup=release;b.onpointercancel=b.onlostpointercapture=cancel;b.oncontextmenu=e=>e.preventDefault();
+  const b=$('start');b.textContent='Tap the seal';
+  const go=()=>{if(tearing||b.disabled)return;start();};
+  // Chrome only allows sound once the finger lifts, so picture starts on touch and sound joins on release.
+  const sound=()=>{audio?.resume();if(tearing)rip.v.muted=muted;};
+  b.onpointerdown=e=>{if(e.button)return;tapAt=e.timeStamp;addEventListener('pointerup',sound,{once:true});go();};
+  b.onclick=e=>{if(!e.detail){tapAt=performance.now();go();}};
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=null;b.oncontextmenu=e=>e.preventDefault();
   draw();
 }
 const dev=document.createElement('div');dev.hidden=true;dev.style.cssText='position:fixed;left:8px;bottom:8px;z-index:4;max-width:60vw';
@@ -1102,8 +1116,13 @@ $('clear').onclick=clear;
 $('mute').onclick=()=>{muted=!muted;$('mute').textContent=muted?'UNMUTE':'MUTE';if(master)master.gain.value=muted?0:.5;document.querySelectorAll('.clip').forEach(v=>v.muted=muted);};
 addEventListener('resize',resize);
 addEventListener('pagehide',stop);
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){frames=0;slow=quick=0;clock=lastTime=performance.now();}});
-addEventListener('unhandledrejection',e=>{$('diag').textContent='Error: '+(e.reason?.message||e.reason);});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastTime=clock=performance.now();frames=slow=quick=0;}});
+film();
+// Warm the HTTP cache (download only, nothing is compiled) while the seal waits.
+addEventListener('load',()=>setTimeout(()=>{if(navigator.connection?.saveData)return;
+  const w=CDN+'@mediapipe/tasks-vision@0.10.14/';
+  [w+'vision_bundle.mjs',w+'wasm/vision_wasm_internal.js',w+'wasm/vision_wasm_internal.wasm',MODEL,FACE,'crown.js','crown-v1.webp'].forEach(u=>fetch(u,{priority:'low'}).then(r=>r.blob()).catch(()=>{}));
+},6000));
 addEventListener('keydown',e=>{if(e.key==='Escape'&&stream)stop();if(e.key.toLowerCase()==='d')$('scw-diagnostics').hidden=!$('scw-diagnostics').hidden;});
 </script>
 </body>
