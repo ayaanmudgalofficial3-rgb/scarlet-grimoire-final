@@ -832,7 +832,7 @@ function createCrown(THREE,url){
   const count=points.length,pos=new Float32Array(count*3),seed=new Float32Array(count*4);
   for(let i=0;i<count;i++){pos.set(points[i].slice(0,3),i*3);seed.set([Math.random(),Math.random(),Math.random(),points[i][3]],i*4);}
   const geo=new THREE.BufferGeometry();
-  geo.setAttribute('target',new THREE.BufferAttribute(pos,3));geo.setAttribute('seed',new THREE.BufferAttribute(seed,4));
+  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('target',new THREE.BufferAttribute(pos,3));geo.setAttribute('seed',new THREE.BufferAttribute(seed,4));
   const mat=new THREE.ShaderMaterial({...additive,uniforms,
     vertexShader:`attribute vec3 target;attribute vec4 seed;uniform float t,build,fade,px;varying float alpha;varying float kind;
       void main(){
