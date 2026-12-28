@@ -807,7 +807,7 @@ function createCrown(THREE,url){
       vec2 w=vec2(nz(v*9.+vec2(0.,-t*1.3)),nz(v*9.+vec2(5.,-t)))-.5;
       float front=b*1.18-ord(v),rev=smoothstep(0.,.1,front),keep=smoothstep(g-.12,g+.02,nz(v*16.)*.9+.05);
       vec3 c=texture2D(map,v+w*.006).rgb*rev;
-      c+=c*vec3(1.6,.5,.4)*smoothstep(.2,0.,front)*(1.-step(1.,b));
+      c+=c*vec3(1.6,.5,.4)*(1.-smoothstep(0.,.2,front))*(1.-step(1.,b));
       vec3 fume=texture2D(map,clamp(v+w*.09-vec2(0.,.035),0.,1.)).rgb*rev*nz(v*5.-vec2(0.,t*.9))*.45;
       c=(c*(.92+.12*sin(t*3.+v.y*18.))+fume)*keep*(1.-g);
       c*=smoothstep(.015,.09,max(c.r,max(c.g,c.b)));
@@ -825,11 +825,12 @@ function createCrown(THREE,url){
     fragmentShader:'varying float a;void main(){float d=smoothstep(.5,.05,length(gl_PointCoord-.5))*a;gl_FragColor=vec4(vec3(1.,.14,.2)*d,d*.5);}'})),{frustumCulled:false}));
   const img=new Image();let disposed=false,texture=null;
   img.onload=()=>{if(disposed)return;
-    const tx=new THREE.Texture(img);texture=tx;tx.needsUpdate=true;u.map.value=tx;
+    const tx=new THREE.Texture(img);texture=tx;tx.colorSpace=THREE.SRGBColorSpace;tx.needsUpdate=true;u.map.value=tx;
     const c=document.createElement('canvas');c.width=160;c.height=140;const x=c.getContext('2d');x.drawImage(img,0,0,160,140);
     const d=x.getImageData(0,0,160,140).data,lit=[];
-    for(let i=0;i<160*140;i++)if(d[i*4]>110)lit.push([(i%160+.5)/160,1-((i/160|0)+.5)/140]);
-    total=Math.min(2600,lit.length);const pos=new Float32Array(total*3),seed=new Float32Array(total*3);
+    for(let i=0;i<160*140;i++)if(d[i*4]>110&&d[i*4+3]>24)lit.push([(i%160+.5)/160,1-((i/160|0)+.5)/140]);
+    total=Math.min(2600,lit.length);if(!total){const diag=document.getElementById('diag');if(diag)diag.textContent='Crown texture has no visible pixels: '+url;return;}
+    const pos=new Float32Array(total*3),seed=new Float32Array(total*3);
     for(let i=0;i<total;i++){const q=lit[Math.random()*lit.length|0];pos.set([q[0],q[1],0],i*3);seed.set([Math.random(),Math.random(),Math.random()],i*3);}
     points.setAttribute('position',new THREE.BufferAttribute(pos,3));points.setAttribute('seed',new THREE.BufferAttribute(seed,3));
   };img.onerror=()=>{if(disposed)return;const d=document.getElementById('diag');if(d)d.textContent='Crown image missing: '+url;};img.src=url;
@@ -887,10 +888,14 @@ function crownStep(dt,now,newFrame){
   if(!crown)return;
   const active=state==='bubble';if(active)crownUntil=now+1500;
   if(faces&&newFrame&&now<crownUntil&&frameNo%LOAD[tier()].face===0)
-    try{crown.setFace(faces.detectForVideo(video,now+.2).faceLandmarks?.[0],now);}
-    catch(e){$('diag').textContent='Crown stopped: '+e.message;faces=null;}
+    try{const result=faces.detectForVideo(video,now+.2),landmarks=result?.faceLandmarks?.[0];if(landmarks)crown.setFace(landmarks,now);}
+    catch(e){$('diag').textContent='Crown stopped: '+e.message;faces.close?.();faces=null;}
   crown.update(dt,now,active,uni.asp.value,renderer.domElement.height,LOAD[tier()].n);
-  if(crown.state().build){renderer.autoClear=false;renderer.render(crown.scene,crown.cam);renderer.autoClear=true;}
+  if(crown.state().build){
+    const wasAutoClear=renderer.autoClear;
+    try{renderer.autoClear=false;renderer.render(crown.scene,crown.cam);}
+    finally{renderer.autoClear=wasAutoClear;}
+  }
 }
 function loop(now){
   raf=requestAnimationFrame(loop);
