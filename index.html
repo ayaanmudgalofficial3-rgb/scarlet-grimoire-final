@@ -680,7 +680,7 @@ function clear(){
 }
 
 function resize(){
-  if(!renderer||!video||!uni||!rt)return;
+  if(!renderer||!video||!uni||typeof rt==='undefined'||!rt)return;
   const vw=video.videoWidth,vh=video.videoHeight,box=$('view').parentElement;
   uni.asp.value=vw/vh;
   const lo=Math.min(box.clientWidth/vw,box.clientHeight/vh),hi=Math.max(box.clientWidth/vw,box.clientHeight/vh),k=hi/lo<1.25?hi:lo;
