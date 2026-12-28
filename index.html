@@ -1087,10 +1087,10 @@ function film(){
   const b=$('start');b.textContent='Tap the seal';
   const go=()=>{if(tearing||b.disabled)return;start();};
   // Chrome only allows sound once the finger lifts, so picture starts on touch and sound joins on release.
-  const sound=()=>{audio?.resume();if(tearing)rip.v.muted=muted;};
-  b.onpointerdown=e=>{if(e.button)return;tapAt=e.timeStamp;addEventListener('pointerup',sound,{once:true});go();};
-  b.onclick=e=>{if(!e.detail){tapAt=performance.now();go();}};
-  b.onpointerup=b.onpointercancel=b.onlostpointercapture=null;b.oncontextmenu=e=>e.preventDefault();
+  const release=()=>{charging=false;holding=false;audio?.resume();if(tearing)rip.v.muted=muted;};
+  b.onpointerdown=e=>{if(e.button)return;tapAt=e.timeStamp;charging=true;holding=true;addEventListener('pointerup',release,{once:true});addEventListener('pointercancel',release,{once:true});go();};
+  b.onclick=e=>{if(!e.detail){tapAt=performance.now();charging=true;go();setTimeout(release,900);}};
+  b.onpointerup=b.onpointercancel=b.onlostpointercapture=release;b.oncontextmenu=e=>e.preventDefault();
   draw();
 }
 const dev=document.createElement('div');dev.hidden=true;dev.style.cssText='position:fixed;left:8px;bottom:8px;z-index:4;max-width:60vw';
