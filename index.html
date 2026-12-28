@@ -88,7 +88,6 @@ background:none;text-shadow:0 1px 6px #000}
 const $=id=>document.getElementById(id), say=t=>$('status').textContent=t;
 const CDN='https://cdn.jsdelivr.net/npm/';
 const EMB=window.SCARLET_ASSETS,asset=n=>EMB[n];
-const FACE='https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task';
 const MODEL='https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 
 const FRAG=`
@@ -318,7 +317,7 @@ void main(){
  vec3 glow=ramp(e)*(1.-exp(-e*1.7))*(1.+.3*smoothstep(1.,3.,e));
  gl_FragColor=vec4(1.-(1.-bg)*(1.-clamp(glow,0.,1.)),1.);}`;
 
-let FaceClass,THREE,HandLandmarker,FilesetResolver,ImageSegmenter,renderer,scene,cam,uni,tex,video,stream,tracker,audio,master,hum,raf,session=0,muted=false;
+let THREE,HandLandmarker,FilesetResolver,ImageSegmenter,renderer,scene,cam,uni,tex,video,stream,tracker,audio,master,hum,raf,session=0,muted=false;
 let seg,maskTex,maskBuf,rt,gScene,gCam,shards=[],gu,hit=99,lastHit=-9999,realmOn=false,fresh=true,track2={},state='none',cand='none',since=0,blocked=null,lastBlast=0,lastTime=0,lastVideo=-1,hands=[],frames=0,clock=0,scale=1,oct=4,lost=0;
 const fresh0=()=>({w:0,x:0,y:0,r:.1,held:0,fly:0,cool:0,cupAt:0,vx:0,vy:0});
 let glError='none',fps=0,dbgAt=0;
@@ -531,7 +530,7 @@ function segment(now){
 
 async function setup(){
   if(renderer)return;
-  [THREE,{HandLandmarker,FilesetResolver,ImageSegmenter,FaceLandmarker:FaceClass}]=await Promise.all([
+  [THREE,{HandLandmarker,FilesetResolver,ImageSegmenter}]=await Promise.all([
     import(CDN+'three@0.160.0/build/three.module.js'),
     import(CDN+'@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs')]);
   try{renderer=new THREE.WebGLRenderer({canvas:$('view'),powerPreference:'high-performance'});}
@@ -629,7 +628,6 @@ async function start(){
     tracker=tr;
     $('diag').textContent='Loading realm segmentation…';
     const mkSeg=delegate=>ImageSegmenter.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
-    setTimeout(()=>{if(id===session&&FaceClass)loadCrown(FaceClass,files,id).catch(e=>$('diag').textContent='Crown unavailable: '+e.message);},800);
     setTimeout(()=>{if(id===session)mkSeg('GPU').catch(()=>mkSeg('CPU'))
       .then(x=>{if(id!==session)return x.close();seg=x;$('diag').textContent='';})
       .catch(e=>{$('diag').textContent='Realm unavailable: '+e.message;});},2500);
@@ -656,7 +654,7 @@ function stop(){
   $('boot').textContent='';session++;cancelAnimationFrame(raf);
   stream?.getTracks().forEach(x=>x.stop());stream=null;
   if(video){video.srcObject=null;video=null;}
-  tracker?.close();tracker=null;seg?.close();seg=null;faces?.close();faces=null;crown?.dispose?.();crown=null;track2={};$('diag').textContent='';
+  tracker?.close();tracker=null;seg?.close();seg=null;track2={};$('diag').textContent='';
   clear();blocked=null;tex?.dispose();tex=null;
   $('view').classList.remove('on');$('stop').disabled=true;$('land').hidden=false;$('err').textContent='';leather?.reset();
   say('Camera off');audio?.suspend();
@@ -788,131 +786,6 @@ function follow(u,q,dt,snap){
 }
 
 const LOAD={ultra:{n:2600,face:1,hand:1,seg:1},high:{n:1800,face:1,hand:1,seg:1},balanced:{n:1100,face:2,hand:1,seg:2},performance:{n:600,face:3,hand:2,seg:3},safe:{n:350,face:3,hand:2,seg:4}};
-// Scarlet Crown: texture from the supplied crown still, centre-outward formation as in the reference video.
-const CROWN_NOISE=`float h(vec2 p){return fract(sin(dot(p,vec2(12.9,78.2)))*43758.5);}
-float nz(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+1.),f.x),f.y);}
-float ord(vec2 u){return floor((abs(u.x-.5)*1.5+abs(u.y-.55)*.5)*11.)/11.;}`;
-// Texture anchor: the lower tips of the centre piece sit on the forehead.
-const CROP={x:.16,y:.035,w:.62,h:.73},AY=.43,RATIO=(1400*CROP.h)/(2048*CROP.w),bend=x=>-x*x*.9;
-function createCrown(THREE,url){
-  // The reference video is used for silhouette/design only. Render a native,
-  // transparent particle crown; never place video pixels or a keyed rectangle on the face.
-  const scene=new THREE.Scene(),cam=new THREE.OrthographicCamera(0,1,1,0,-10,10),rig=new THREE.Group();
-  cam.position.set(0,0,5);cam.lookAt(0,0,0);scene.add(rig);
-  const uniforms={t:{value:0},build:{value:0},fade:{value:0},px:{value:3}};
-  const additive={transparent:true,depthTest:false,depthWrite:false,blending:THREE.AdditiveBlending};
-  const points=[];
-  const bez=(a,b,c,d,t)=>{const s=1-t;return [a[0]*s*s*s+3*b[0]*s*s*t+3*c[0]*s*t*t+d[0]*t*t*t,a[1]*s*s*s+3*b[1]*s*s*t+3*c[1]*s*t*t+d[1]*t*t*t];};
-  const curve=(a,b,c,d,n=80)=>{for(let i=0;i<n;i++){const p=bez(a,b,c,d,i/(n-1));points.push([p[0],p[1],(Math.random()-.5)*.035,1]);}};
-  // Mirrored swept wings, pointed outer ends, central crest and fine filigree veins.
-  for(const s of [-1,1]){
-    const m=p=>[p[0]*s,p[1]];
-    curve(m([0,-.10]),m([.10,.03]),m([.28,.53]),m([.49,.40]),100);
-    curve(m([.49,.40]),m([.43,.14]),m([.31,-.17]),m([.22,-.30]),85);
-    curve(m([.22,-.30]),m([.16,-.08]),m([.08,.05]),m([0,.16]),70);
-    for(let j=0;j<9;j++){
-      const x=.035+j*.025,y=.035+Math.sin(j/9*Math.PI)*.25;
-      curve(m([.015,.015]),m([x*.6,y*.6]),m([x*1.25,y+.07]),m([.20+j*.031,.35-j*.015]),22);
-    }
-    curve(m([.035,-.02]),m([.13,-.04]),m([.18,-.19]),m([.22,-.30]),34);
-  }
-  curve([-.12,.08],[-.07,.20],[.07,.20],[.12,.08],44);
-  // Sparse luminous dust inside each wing, with a soft smoke halo around the silhouette.
-  for(let i=0;i<850;i++){
-    const s=Math.random()<.5?-1:1,x=.035+Math.random()*.43,t=x/.49;
-    const top=.40*Math.sin(Math.min(1,t)*Math.PI*.82)+.025;
-    const bottom=-.28*Math.pow(t,1.55)+.035;
-    const y=bottom+Math.random()*Math.max(.012,top-bottom);
-    if(Math.random()<.24+.76*Math.sin(Math.PI*t))points.push([s*x,y,(Math.random()-.5)*.12,.15+Math.random()*.55]);
-  }
-  for(let i=0;i<280;i++){
-    const s=Math.random()<.5?-1:1;
-    points.push([s*(.12+Math.random()*.48),-.13+Math.random()*.58,(Math.random()-.5)*.20,.08+Math.random()*.18]);
-  }
-  const count=points.length,pos=new Float32Array(count*3),seed=new Float32Array(count*4);
-  for(let i=0;i<count;i++){pos.set(points[i].slice(0,3),i*3);seed.set([Math.random(),Math.random(),Math.random(),points[i][3]],i*4);}
-  const geo=new THREE.BufferGeometry();
-  geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('target',new THREE.BufferAttribute(pos,3));geo.setAttribute('seed',new THREE.BufferAttribute(seed,4));
-  const mat=new THREE.ShaderMaterial({...additive,uniforms,
-    vertexShader:`attribute vec3 target;attribute vec4 seed;uniform float t,build,fade,px;varying float alpha;varying float kind;
-      void main(){
-        float order=clamp(length(target.xy)*1.35+seed.x*.12,0.,1.);
-        float form=smoothstep(order-.18,order+.06,build);
-        float flicker=.78+.22*sin(t*4.2+seed.y*44.);
-        vec3 p=target*form;
-        float loose=(1.-form)*.12+seed.z*.025;
-        p.xy+=vec2(sin(t*1.7+seed.x*24.),cos(t*1.4+seed.y*27.))*loose;
-        p+=vec3(sin(t*2.+seed.x*19.),cos(t*1.6+seed.y*17.),sin(t+seed.z*23.))*.012;
-        alpha=(.5+seed.w*.5)*flicker*fade*(.18+.82*form);kind=seed.w;
-        vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
-        gl_PointSize=px*(.8+seed.w*1.8);
-      }`,
-    fragmentShader:`varying float alpha;varying float kind;void main(){
-      float d=length(gl_PointCoord-.5)*2.;float core=exp(-d*d*8.);float halo=exp(-d*d*2.1);
-      vec3 red=mix(vec3(1.,.018,.075),vec3(1.,.19,.28),kind);
-      float a=alpha*(core*.82+halo*.22);gl_FragColor=vec4(red*a,a);
-    }`});
-  const particles=new THREE.Points(geo,mat);particles.frustumCulled=false;particles.renderOrder=10;rig.add(particles);
-  const eyes=[0,1].map(()=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.ShaderMaterial({...additive,uniforms:{a:{value:0}},
-    vertexShader:'varying vec2 v;void main(){v=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader:'uniform float a;varying vec2 v;void main(){float r=length(v*vec2(1.,1.5))*2.;float ring=exp(-pow((r-.56)*13.,2.));float haze=exp(-r*r*4.);float k=a*(ring*.85+haze*.1);gl_FragColor=vec4(vec3(1.,.025,.09)*k,k*.72);}'}));m.renderOrder=20;scene.add(m);return m;});
-  const V=(l,i,asp)=>new THREE.Vector3((1-l[i].x)*asp,1-l[i].y,-l[i].z*asp);
-  const pos3=new THREE.Vector3(),quat=new THREE.Quaternion(),basis=new THREE.Matrix4();
-  let face=null,seen=-1e9,have=false,build=0,fade=0;
-  return{scene,cam,state:()=>({build,gone:fade,visible:rig.visible,videoReady:false}),
-    setFace(lm,now){if(lm){face=lm;seen=now;}},
-    update(dt,now,active,asp,heightPx,qualityCount){
-      const fresh=!!face&&now-seen<650;
-      if(active&&fresh){build=Math.min(1,build+dt/1.15);fade=Math.max(0,fade-dt*2.2);}
-      else if(build>0||fade<1){fade=Math.min(1,fade+dt*.78);if(fade>=1){build=0;have=false;}}
-      uniforms.t.value=now/1000;uniforms.build.value=build;uniforms.fade.value=1-fade;
-      uniforms.px.value=Math.max(1.8,heightPx*.0042)*Math.min(1.4,Math.sqrt(qualityCount/1100));
-      rig.visible=(build>0||fade<1)&&fresh;
-      if(cam.right!==asp){cam.right=asp;cam.updateProjectionMatrix();}
-      if(fresh){
-        const L=V(face,234,asp),R=V(face,454,asp);if(R.x<L.x){const z=L.clone();L.copy(R);R.copy(z);}
-        const x=R.sub(L),w=x.length(),y=V(face,10,asp).sub(V(face,152,asp));x.normalize();
-        y.addScaledVector(x,-y.dot(x)).normalize();basis.makeBasis(x,y,new THREE.Vector3().crossVectors(x,y));
-        const target=V(face,10,asp).addScaledVector(y,w*.12),rotation=new THREE.Quaternion().setFromRotationMatrix(basis);
-        const k=have?1-Math.exp(-dt*18):1;pos3.lerp(target,k);quat.slerp(rotation,k);have=true;
-        rig.position.copy(pos3);rig.quaternion.copy(quat);rig.scale.setScalar(w*1.72);
-        const lit=(1-fade)*Math.min(1,build*1.35);
-        eyes.forEach((m,i)=>{
-          const [iris,a,b,c,d]=i?[473,362,263,386,374]:[468,33,133,159,145];
-          const p=V(face,iris,asp),wide=V(face,a,asp).distanceTo(V(face,b,asp)),open=V(face,c,asp).distanceTo(V(face,d,asp))/(wide||1);
-          m.position.set(p.x,p.y,.22);m.quaternion.copy(quat);m.scale.set(wide*1.2,wide*.7,1);
-          m.material.uniforms.a.value=Math.min(1,lit*1.25)*Math.max(0,Math.min(1,(open-.05)*12));m.visible=lit>.01;
-        });
-      }else eyes.forEach(m=>m.visible=false);
-    },
-    dispose(){geo.dispose();mat.dispose();eyes.forEach(m=>{m.geometry.dispose();m.material.dispose();});}
-  };
-}
-
-
-let crown,faces,frameNo=0,vfc=false,crownUntil=0,changed=0;
-async function loadCrown(FaceLandmarker,files,id){
-  // Crown engine is embedded below in this module; no external crown.js runtime dependency.
-  if(id!==session)return;
-  crown??=createCrown(THREE,'/hailuo-03_Create_an_original_cinematic_3D_supernatural_crown_manifestation_using_my_upload-0.mp4');
-  const make=delegate=>FaceLandmarker.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:FACE},runningMode:'VIDEO',numFaces:1});
-  const f=await make('GPU').catch(()=>make('CPU'));
-  if(id!==session)return f.close();
-  faces=f;
-}
-function crownStep(dt,now,newFrame){
-  if(!crown)return;
-  const active=state==='bubble';if(active)crownUntil=now+2400;
-  if(faces&&newFrame&&now<crownUntil&&frameNo%LOAD[tier()].face===0)
-    try{const result=faces.detectForVideo(video,now+.2),landmarks=result?.faceLandmarks?.[0];if(landmarks)crown.setFace(landmarks,now);}
-    catch(e){$('diag').textContent='Crown stopped: '+e.message;faces.close?.();faces=null;}
-  crown.update(dt,now,active,uni.asp.value,renderer.domElement.height,LOAD[tier()].n);
-  if(crown.state().build){
-    const wasAutoClear=renderer.autoClear;
-    try{renderer.autoClear=false;renderer.render(crown.scene,crown.cam);}
-    finally{renderer.autoClear=wasAutoClear;}
-  }
-}
 function loop(now){
   raf=requestAnimationFrame(loop);
   const dt=Math.min(.05,(now-lastTime)/1000);lastTime=now;
@@ -963,7 +836,6 @@ function loop(now){
   runeStep(dt);
   if(glassStep(dt)){draw(rt);renderer.setRenderTarget(null);renderer.render(gScene,gCam);}
   else draw(null);
-  crownStep(dt,now,newFrame);
   debug(now);
   if(++frames&&now-clock>2000){
     fps=frames*1000/(now-clock);frames=0;clock=now;
