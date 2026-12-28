@@ -3,6 +3,7 @@ name: Scarlet Grimoire browser verification
 on:
   push:
     branches:
+      - main
       - release/clean-grimoire
   workflow_dispatch:
 
@@ -108,9 +109,24 @@ jobs:
               console.log('film canvas',canvasState,'runtime errors',errors);
               if (errors.length) throw new Error('Browser runtime errors: '+errors.join(' | '));
               // Browser teardown below releases the test camera stream; the STOP control is hidden by this intro layout.
-              const mobile = await browser.newPage({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+              const mobileContext = await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,permissions:['camera']});
+              await mobileContext.addInitScript(() => {
+                const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                navigator.mediaDevices.getUserMedia = async (...args) => {
+                  const stream = await original(...args);
+                  window.__scarletCameraStream = stream;
+                  return stream;
+                };
+              });
+              const mobile = await mobileContext.newPage();
               const mr = await mobile.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
               if (!mr || mr.status() >= 400 || !await mobile.locator('#start').isVisible()) throw new Error('Mobile UI failed to render');
+              const mobileLayout = await mobile.evaluate(() => ({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,height:innerHeight,start:!!document.querySelector('#start')}));
+              if (mobileLayout.scrollWidth > mobileLayout.width+1) throw new Error('Mobile layout overflows horizontally: '+JSON.stringify(mobileLayout));
+              await mobile.locator('#start').tap();
+              await mobile.waitForFunction(() => window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live'),null,{timeout:20000});
+              await mobile.waitForFunction(() => document.querySelector('#status')?.textContent.includes('Camera live'),null,{timeout:45000});
+              console.log('PASS: mobile camera permission, live stream and no horizontal overflow',mobileLayout);
               console.log('PASS: desktop UI, mobile UI, media assets, live camera track, decoded camera frames, alpha canvas, no page errors');
             } finally { await browser.close(); }
           })().catch(e => { console.error(e); process.exit(1); });
