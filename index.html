@@ -1089,7 +1089,6 @@ const dev=document.createElement('div');dev.hidden=true;dev.style.cssText='posit
 document.body.append(dev);
 addEventListener('keydown',e=>{if(e.shiftKey&&e.code==='KeyT'){dev.hidden=!dev.hidden;$('scw-diagnostics').hidden=dev.hidden;if(dev.hidden)force=null;}});
 addEventListener('error',e=>{$('diag').textContent='Error: '+e.message;});
-$('start').onclick=start;
 $('toggle').onclick=()=>document.querySelector('aside').classList.toggle('min');
 $('hit').onclick=()=>{if(stream){resetGlass();G.wait=0;G.demo=.01;}};
 $('stop').onclick=stop;
