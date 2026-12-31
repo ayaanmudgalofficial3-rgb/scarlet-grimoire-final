@@ -655,9 +655,8 @@ async function start(){
     applyQuality();
     $('boot').textContent='';leather?leather.open():$('land').hidden=true;$('view').classList.add('on');$('err').textContent='';
     say('Camera live. Show your hands.');
-    // Build the decorative leather scene only after the camera pipeline is live.
-    // Its procedural canvas texture is CPU-heavy, so it must not compete with startup.
-    setTimeout(()=>{if(id===session)loadBook();},12000);
+    // The procedural 3D book is intentionally not loaded after camera startup.
+    // The cinematic cover/rip remains in the intro; the live camera gets a clean frame.
     lastTime=clock=performance.now();frames=0;lastVideo=-1;
     raf=requestAnimationFrame(loop);
     // Vision is optional for camera display. Load it in the background and
@@ -1104,7 +1103,10 @@ function film(){
   const show=x=>{on=x;cv.hidden=!x;};
   function finish(){
     if(!on)return;
-    clearTimeout(timer);base.tear();show(false);filmPlaying=false;document.body.classList.remove('intro');rip.v.pause();skip.hidden=true;
+    clearTimeout(timer);show(false);filmPlaying=false;document.body.classList.remove('intro');rip.v.pause();skip.hidden=true;
+    // The leather/book canvas belongs to the intro only. Never run its 3D tear
+    // animation over the live camera feed.
+    $('leather').hidden=true;
     flash.style.transition='none';flash.style.opacity=1;void flash.offsetWidth;flash.style.transition='';flash.style.opacity=0;
     const d=ended;ended=null;d?.();
   }
