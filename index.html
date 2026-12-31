@@ -542,9 +542,9 @@ async function setup(){
   if(renderer)return;
   if(setupPromise)return setupPromise;
   setupPromise=(async()=>{
-    [THREE,{HandLandmarker,FilesetResolver,ImageSegmenter}]=await Promise.all([
-      import(CDN+'three@0.160.0/build/three.module.js'),
-      import(CDN+'@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs')]);
+    // Keep the camera renderer independent from MediaPipe downloads.
+    // Vision is imported after the camera is already visible.
+    THREE=await import(CDN+'three@0.160.0/build/three.module.js');
     try{renderer=new THREE.WebGLRenderer({canvas:$('view'),powerPreference:'high-performance'});}
     catch{throw new Error('WebGL is unavailable. Turn on hardware acceleration in your browser settings.');}
     renderer.debug.onShaderError=(gl,prog,vs,fs)=>{glError=(gl.getShaderInfoLog(fs)||gl.getShaderInfoLog(vs)||gl.getProgramInfoLog(prog)).slice(0,200);$('diag').textContent='Graphics error: '+glError;};
@@ -643,33 +643,12 @@ async function start(){
     stream=s;$('stop').disabled=false;
     s.getVideoTracks()[0].onended=()=>{stop();fail('The camera disconnected.');};
     video=document.createElement('video');video.muted=true;video.playsInline=true;video.setAttribute('playsinline','');video.setAttribute('webkit-playsinline','');video.srcObject=s;video.onresize=resize;await video.play();
-    // Keep the selected original intro sequence intact; only begin it after
-    // camera permission succeeds so the browser prompt is never delayed.
+    // Preserve the original leather/rip intro, but never make camera display
+    // wait for MediaPipe WASM or hand-model initialisation.
     const intro=leather?.intro();
-    $('boot').textContent='Preparing camera and vision…';
-    // Download/initialize graphics and vision resources while the original
-    // leather awakening animation runs, instead of serially after it.
-    const prepareVision=(async()=>{
-      await setup();
-      const files=await getVisionFiles();
-      const make=delegate=>HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:MODEL,delegate},runningMode:'VIDEO',numHands:2,
-        minHandDetectionConfidence:.6,minHandPresenceConfidence:.6,minTrackingConfidence:.5});
-      return make('GPU').catch(()=>make('CPU'));
-    })();
-    const [tr]=await Promise.all([prepareVision,intro]);
+    $('boot').textContent='Preparing camera…';
+    await setup();
     if(id!==session)return;
-    if(id!==session){tr.close();return;}
-    tracker=tr;
-    $('diag').textContent='Loading realm segmentation…';
-    setTimeout(async()=>{
-      if(id!==session)return;
-      try{
-        const files=await getVisionFiles();
-        const mkSeg=delegate=>ImageSegmenter.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
-        const x=await mkSeg('GPU').catch(()=>mkSeg('CPU'));
-        if(id!==session)x.close();else{seg=x;$('diag').textContent='';}
-      }catch(e){if(id===session)$('diag').textContent='Realm unavailable: '+e.message;}
-    },2500);
     vfc=false;if(video.requestVideoFrameCallback){const v=video,tick=()=>{if(id!==session)return;fresh=true;vfc=true;v.requestVideoFrameCallback(tick);};v.requestVideoFrameCallback(tick);}
     tex=new THREE.VideoTexture(video);uni.vid.value=tex;
     uni.asp.value=video.videoWidth/video.videoHeight;
@@ -681,6 +660,27 @@ async function start(){
     setTimeout(()=>{if(id===session)loadBook();},12000);
     lastTime=clock=performance.now();frames=0;lastVideo=-1;
     raf=requestAnimationFrame(loop);
+    // Vision is optional for camera display. Load it in the background and
+    // attach tracking only after the renderer and live camera are running.
+    (async()=>{
+      try{
+        const vision=await import(CDN+'@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs');
+        ({HandLandmarker,FilesetResolver,ImageSegmenter}=vision);
+        const files=await getVisionFiles();
+        const make=delegate=>HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:MODEL,delegate},runningMode:'VIDEO',numHands:2,
+          minHandDetectionConfidence:.6,minHandPresenceConfidence:.6,minTrackingConfidence:.5});
+        let tr;
+        try{tr=await make('GPU');}catch{tr=await make('CPU');}
+        if(id!==session){tr.close();return;}
+        tracker=tr;
+        $('diag').textContent='Loading realm segmentation…';
+        try{
+          const mkSeg=delegate=>ImageSegmenter.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
+          let x;try{x=await mkSeg('GPU');}catch{x=await mkSeg('CPU');}
+          if(id!==session)x.close();else{seg=x;$('diag').textContent='';}
+        }catch(e){if(id===session)$('diag').textContent='Realm unavailable: '+e.message;}
+      }catch(e){if(id===session){$('diag').textContent='Hand tracking unavailable: '+e.message;say('Camera live. Hand tracking unavailable.');}}
+    })();
   }catch(e){
     if(id!==session)return;
     stop();
@@ -833,8 +833,10 @@ function loop(now){
   raf=requestAnimationFrame(loop);
   const dt=Math.min(.05,(now-lastTime)/1000);lastTime=now;
   const newFrame=video.readyState>1&&(vfc?fresh:video.currentTime!==lastVideo);fresh=false;if(newFrame)frameNo++;
-  try{if(newFrame&&frameNo%LOAD[tier()].hand===0){track(now);lost=0;}else if(newFrame)lastVideo=video.currentTime;}
-  catch(e){say('Tracking error: '+e.message);if(++lost>30){stop();fail('Hand tracking failed. Try again.');return;}}
+  try{
+    if(newFrame&&tracker&&frameNo%LOAD[tier()].hand===0){track(now);lost=0;}
+    else if(newFrame)lastVideo=video.currentTime;
+  }catch(e){say('Tracking error: '+e.message);if(++lost>30){tracker?.close();tracker=null;hands=[];$('diag').textContent='Hand tracking stopped: '+e.message;lost=0;}}
   const W=uni.W.value,A=uni.A.value,B=uni.B.value,ox=A.x,oy=A.y;
   const two=state==='shield'||state==='wall';
   const main=two?hands[0]:state==='blast'?hands.find(q=>q.fist):hands.find(q=>q.open);
