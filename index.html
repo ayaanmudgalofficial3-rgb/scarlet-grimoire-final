@@ -638,14 +638,18 @@ async function start(){
     // camera permission succeeds so the browser prompt is never delayed.
     const intro=leather?.intro();
     loadBook();
-    await intro;
+    $('boot').textContent='Preparing camera and vision…';
+    // Download/initialize graphics and vision resources while the original
+    // leather awakening animation runs, instead of serially after it.
+    const prepareVision=(async()=>{
+      await setup();
+      const files=await getVisionFiles();
+      const make=delegate=>HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:MODEL,delegate},runningMode:'VIDEO',numHands:2,
+        minHandDetectionConfidence:.6,minHandPresenceConfidence:.6,minTrackingConfidence:.5});
+      return make('GPU').catch(()=>make('CPU'));
+    })();
+    const [tr]=await Promise.all([prepareVision,intro]);
     if(id!==session)return;
-    $('boot').textContent='Opening the realm…';
-    await setup();
-    const files=await getVisionFiles();
-    const make=delegate=>HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:MODEL,delegate},runningMode:'VIDEO',numHands:2,
-      minHandDetectionConfidence:.6,minHandPresenceConfidence:.6,minTrackingConfidence:.5});
-    const tr=await make('GPU').catch(()=>make('CPU'));
     if(id!==session){tr.close();return;}
     tracker=tr;
     $('diag').textContent='Loading realm segmentation…';
