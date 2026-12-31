@@ -1021,7 +1021,7 @@ async function grimoire(){
   book3d={wake(){if(mode==='gone')build();mode='wake';glowT=performance.now();},
     tear(){if(mode==='tear')return;mode='tear';t0=performance.now()+180;$('land').hidden=true;tone(95,34,1.25,.58,'sawtooth');hitSound(240,.85,.42,.5,.9);
       if(matchMedia('(prefers-reduced-motion:reduce)').matches)t0-=4000;},
-    reset(){$('start').textContent='SUMMON THE CAMERA';if(mode!=='idle')build();}};
+    hide(){mode='gone';cancelAnimationFrame(raf2);cv.hidden=true;},reset(){$('start').textContent='SUMMON THE CAMERA';if(mode!=='idle')build();}};
 }
 let book3d,filmPlaying=false;
 const QUALITY={ultra:[2,Math.min(devicePixelRatio,1.5),5],high:[1.5,1,5],balanced:[1.25,.8,4],performance:[1,.6,3],safe:[.75,.45,3]},TIERS=Object.keys(QUALITY);
@@ -1031,7 +1031,7 @@ function tier(){const v=$('quality').value;return v==='auto'?TIERS[auto]:v;}
 function applyQuality(){if(!uni)return;[,scale,oct]=QUALITY[tier()];uni.oct.value=oct;resize();}
 let bookP;const loadBook=()=>bookP??=grimoire().catch(e=>console.warn('Leather cover unavailable',e));
 function film(){
-  const base={wake(){book3d?.wake();},tear(){book3d?book3d.tear():$('land').hidden=true;},reset(){book3d?.reset();}};
+  const base={wake(){book3d?.wake();},tear(){book3d?book3d.tear():$('land').hidden=true;},hide(){book3d?.hide();$('leather').hidden=true;},reset(){book3d?.reset();}};
   const cv=document.createElement('canvas'),flash=document.createElement('div'),skip=document.createElement('button');
   cv.id='film';flash.id='flash';skip.id='skip';skip.textContent='Skip intro';skip.hidden=true;$('leather').after(cv,flash,skip);
   const gl=cv.getContext('webgl');if(!gl)return;
@@ -1104,9 +1104,9 @@ function film(){
   function finish(){
     if(!on)return;
     clearTimeout(timer);show(false);filmPlaying=false;document.body.classList.remove('intro');rip.v.pause();skip.hidden=true;
-    // The leather/book canvas belongs to the intro only. Never run its 3D tear
-    // animation over the live camera feed.
-    $('leather').hidden=true;
+    // Stop the book renderer itself, not just its canvas: otherwise its wake
+    // loop can keep rendering a transparent book over the live camera.
+    base.hide();
     flash.style.transition='none';flash.style.opacity=1;void flash.offsetWidth;flash.style.transition='';flash.style.opacity=0;
     const d=ended;ended=null;d?.();
   }
