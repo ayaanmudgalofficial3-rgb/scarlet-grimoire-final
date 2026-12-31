@@ -139,6 +139,7 @@ jobs:
               await androidContext.addInitScript(() => {
                 const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
                 navigator.mediaDevices.getUserMedia = async (...args) => {
+                  window.__scarletRequestedConstraints = args[0];
                   const stream = await original(...args);
                   window.__scarletCameraStream = stream;
                   return stream;
@@ -154,10 +155,15 @@ jobs:
               android.on('pageerror',e=>androidErrors.push(e.message));
               const ar = await android.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
               if (!ar || ar.status()>=400 || !await android.locator('#start').isVisible()) throw new Error('Android Chrome UI failed to render');
-              const androidLayout = await android.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,height:innerHeight,ua:navigator.userAgent}));
+              const androidLayout = await android.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,height:innerHeight,portrait:innerHeight>innerWidth,ua:navigator.userAgent}));
+              if (!androidLayout.portrait) throw new Error('Android Chrome test viewport is not portrait: '+JSON.stringify(androidLayout));
               if (androidLayout.scrollWidth>androidLayout.width+1) throw new Error('Android Chrome layout overflow: '+JSON.stringify(androidLayout));
               await android.locator('#start').tap();
               await android.waitForFunction(()=>window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live'),null,{timeout:20000});
+              const requestedCamera = await android.evaluate(()=>window.__scarletRequestedConstraints);
+              if (!requestedCamera?.video || requestedCamera.video.width || requestedCamera.video.height || requestedCamera.video.frameRate) {
+                throw new Error('Android camera request must preserve browser/device-native resolution and frame rate: '+JSON.stringify(requestedCamera));
+              }
               await android.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('Camera live'),null,{timeout:45000});
               await android.waitForFunction(()=>{
                 const v=window.__scarletCameraVideo;
