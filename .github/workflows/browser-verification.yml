@@ -127,7 +127,46 @@ jobs:
               await mobile.waitForFunction(() => window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live'),null,{timeout:20000});
               await mobile.waitForFunction(() => document.querySelector('#status')?.textContent.includes('Camera live'),null,{timeout:45000});
               console.log('PASS: mobile camera permission, live stream and no horizontal overflow',mobileLayout);
-              console.log('PASS: desktop UI, mobile UI, media assets, live camera track, decoded camera frames, alpha canvas, no page errors');
+
+              // Android Chrome profile: Pixel-sized viewport, touch input and Android Chrome UA.
+              // Chromium runs with a fake camera, so this verifies the browser pipeline deterministically.
+              const androidContext = await browser.newContext({
+                viewport:{width:412,height:915},screen:{width:412,height:915},
+                deviceScaleFactor:2.625,isMobile:true,hasTouch:true,
+                userAgent:'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36',
+                permissions:['camera']
+              });
+              await androidContext.addInitScript(() => {
+                const original = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                navigator.mediaDevices.getUserMedia = async (...args) => {
+                  const stream = await original(...args);
+                  window.__scarletCameraStream = stream;
+                  return stream;
+                };
+                const originalPlay = HTMLMediaElement.prototype.play;
+                HTMLMediaElement.prototype.play = function(...args) {
+                  if (this.srcObject instanceof MediaStream) window.__scarletCameraVideo = this;
+                  return originalPlay.apply(this,args);
+                };
+              });
+              const android = await androidContext.newPage();
+              const androidErrors = [];
+              android.on('pageerror',e=>androidErrors.push(e.message));
+              const ar = await android.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded'});
+              if (!ar || ar.status()>=400 || !await android.locator('#start').isVisible()) throw new Error('Android Chrome UI failed to render');
+              const androidLayout = await android.evaluate(()=>({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,height:innerHeight,ua:navigator.userAgent}));
+              if (androidLayout.scrollWidth>androidLayout.width+1) throw new Error('Android Chrome layout overflow: '+JSON.stringify(androidLayout));
+              await android.locator('#start').tap();
+              await android.waitForFunction(()=>window.__scarletCameraStream?.getVideoTracks().some(t=>t.readyState==='live'),null,{timeout:20000});
+              await android.waitForFunction(()=>document.querySelector('#status')?.textContent.includes('Camera live'),null,{timeout:45000});
+              await android.waitForFunction(()=>{
+                const v=window.__scarletCameraVideo;
+                return v && v.readyState>=2 && v.videoWidth>0 && v.videoHeight>0 && !v.paused;
+              },null,{timeout:20000});
+              if(androidErrors.length) throw new Error('Android Chrome runtime errors: '+androidErrors.join(' | '));
+              console.log('PASS: Android Chrome profile, touch start, camera stream, decoded frames and responsive layout',androidLayout);
+              await androidContext.close();
+              console.log('PASS: desktop UI, mobile UI, Android Chrome profile, media assets, live camera track, decoded camera frames, alpha canvas, no page errors');
             } finally { await browser.close(); }
           })().catch(e => { console.error(e); process.exit(1); });
           EOF
