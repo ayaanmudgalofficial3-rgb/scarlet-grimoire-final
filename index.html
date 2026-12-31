@@ -1105,11 +1105,7 @@ function film(){
   b.onpointerup=b.onpointercancel=b.onlostpointercapture=null;b.oncontextmenu=e=>e.preventDefault();
   draw();
 }
-const dev=document.createElement('div');dev.hidden=true;dev.style.cssText='position:fixed;left:8px;bottom:8px;z-index:4;max-width:60vw';
-['orb','shield','wall','blast','bubble','point','pinch','glass','off'].forEach(k=>{const b=document.createElement('button');b.textContent=k;b.style.padding='5px 8px';
-  b.onclick=()=>{if(k==='glass'){force=null;resetGlass();G.wait=0;G.demo=.01;}else{clear();blocked=null;force=k==='off'?null:k;}};dev.append(b);});
-document.body.append(dev);
-addEventListener('keydown',e=>{if(e.shiftKey&&e.code==='KeyT'){dev.hidden=!dev.hidden;$('scw-diagnostics').hidden=dev.hidden;if(dev.hidden)force=null;}});
+// No hidden developer/test panel or keyboard shortcut is shipped in production.
 addEventListener('error',e=>{$('diag').textContent='Error: '+e.message;});
 $('toggle').onclick=()=>document.querySelector('aside').classList.toggle('min');
 $('hit').onclick=()=>{if(stream){resetGlass();G.wait=0;G.demo=.01;}};
@@ -1138,7 +1134,7 @@ addEventListener('load',()=>{
   if('requestIdleCallback' in window)requestIdleCallback(warmRuntime,{timeout:1800});
   else setTimeout(warmRuntime,1400);
 });
-addEventListener('keydown',e=>{if(e.key==='Escape'&&stream)stop();if(e.key.toLowerCase()==='d')$('scw-diagnostics').hidden=!$('scw-diagnostics').hidden;});
+addEventListener('keydown',e=>{if(e.key==='Escape'&&stream)stop();});
 </script>
 </body>
 </html>
