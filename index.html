@@ -528,22 +528,32 @@ function segment(now){
   });
 }
 
+let setupPromise,visionFilesPromise;
 async function setup(){
   if(renderer)return;
-  [THREE,{HandLandmarker,FilesetResolver,ImageSegmenter}]=await Promise.all([
-    import(CDN+'three@0.160.0/build/three.module.js'),
-    import(CDN+'@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs')]);
-  try{renderer=new THREE.WebGLRenderer({canvas:$('view'),powerPreference:'high-performance'});}
-  catch{throw new Error('WebGL is unavailable. Turn on hardware acceleration in your browser settings.');}
-  renderer.debug.onShaderError=(gl,prog,vs,fs)=>{glError=(gl.getShaderInfoLog(fs)||gl.getShaderInfoLog(vs)||gl.getProgramInfoLog(prog)).slice(0,200);$('diag').textContent='Graphics error: '+glError;};
-  scene=new THREE.Scene();cam=new THREE.Camera();
-  const v=()=>({value:0});
-  uni={vid:{value:null},t:v(),asp:v(),power:v(),bs:{value:.1},age:{value:99},oct:{value:4},
-    A:{value:new THREE.Vector3()},B:{value:new THREE.Vector3()},W:{value:new THREE.Vector4(0,0,0,0)},bp:{value:new THREE.Vector2()},vel:{value:new THREE.Vector2()},mask:v(),hasMask:v(),realm:v(),spread:{value:1},runeI:{value:1},tip:{value:new THREE.Vector2()},dir:{value:new THREE.Vector2(0,1)},par:{value:new THREE.Vector2()},cov:v(),sAge:v(),spin:{value:new THREE.Vector2()},thick:{value:new THREE.Vector2()},front:{value:Array(10).fill(0)},fin:{value:[...Array(10)].map(()=>new THREE.Vector4())},B0:{value:new THREE.Vector4()},B1:{value:new THREE.Vector4()},T0:{value:new THREE.Vector2()},T1:{value:new THREE.Vector2()},sp:{value:new THREE.Vector3(0,0,99)},tilt:v(),glitchOn:{value:1},F:{value:new THREE.Vector2()}};
-  initGlass();initRunes();
-  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms:uni,fragmentShader:FRAG,
-    vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position,1.);}'})));
-  renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();stop();fail('The graphics context was lost. Reload the page.');});
+  if(setupPromise)return setupPromise;
+  setupPromise=(async()=>{
+    [THREE,{HandLandmarker,FilesetResolver,ImageSegmenter}]=await Promise.all([
+      import(CDN+'three@0.160.0/build/three.module.js'),
+      import(CDN+'@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs')]);
+    try{renderer=new THREE.WebGLRenderer({canvas:$('view'),powerPreference:'high-performance'});}
+    catch{throw new Error('WebGL is unavailable. Turn on hardware acceleration in your browser settings.');}
+    renderer.debug.onShaderError=(gl,prog,vs,fs)=>{glError=(gl.getShaderInfoLog(fs)||gl.getShaderInfoLog(vs)||gl.getProgramInfoLog(prog)).slice(0,200);$('diag').textContent='Graphics error: '+glError;};
+    scene=new THREE.Scene();cam=new THREE.Camera();
+    const v=()=>({value:0});
+    uni={vid:{value:null},t:v(),asp:v(),power:v(),bs:{value:.1},age:{value:99},oct:{value:4},
+      A:{value:new THREE.Vector3()},B:{value:new THREE.Vector3()},W:{value:new THREE.Vector4(0,0,0,0)},bp:{value:new THREE.Vector2()},vel:{value:new THREE.Vector2()},mask:v(),hasMask:v(),realm:v(),spread:{value:1},runeI:{value:1},tip:{value:new THREE.Vector2()},dir:{value:new THREE.Vector2(0,1)},par:{value:new THREE.Vector2()},cov:v(),sAge:v(),spin:{value:new THREE.Vector2()},thick:{value:new THREE.Vector2()},front:{value:Array(10).fill(0)},fin:{value:[...Array(10)].map(()=>new THREE.Vector4())},B0:{value:new THREE.Vector4()},B1:{value:new THREE.Vector4()},T0:{value:new THREE.Vector2()},T1:{value:new THREE.Vector2()},sp:{value:new THREE.Vector3(0,0,99)},tilt:v(),glitchOn:{value:1},F:{value:new THREE.Vector2()}};
+    initGlass();initRunes();
+    scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2,2),new THREE.ShaderMaterial({uniforms:uni,fragmentShader:FRAG,
+      vertexShader:'varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position,1.);}'})));
+    renderer.domElement.addEventListener('webglcontextlost',e=>{e.preventDefault();stop();fail('The graphics context was lost. Reload the page.');});
+  })();
+  try{await setupPromise;}catch(e){setupPromise=null;throw e;}
+}
+function getVisionFiles(){
+  if(!visionFilesPromise)visionFilesPromise=FilesetResolver.forVisionTasks(CDN+'@mediapipe/tasks-vision@0.10.14/wasm')
+    .catch(e=>{visionFilesPromise=null;throw e;});
+  return visionFilesPromise;
 }
 
 let pointAt=0,pointSeen=0,force=null,gapS=0,pairAt=0,sScene,sCam,runes,dome,leather;
@@ -631,7 +641,7 @@ async function start(){
     if(id!==session)return;
     $('boot').textContent='Opening the realm…';
     await setup();
-    const files=await FilesetResolver.forVisionTasks(CDN+'@mediapipe/tasks-vision@0.10.14/wasm');
+    const files=await getVisionFiles();
     const make=delegate=>HandLandmarker.createFromOptions(files,{baseOptions:{modelAssetPath:MODEL,delegate},runningMode:'VIDEO',numHands:2,
       minHandDetectionConfidence:.6,minHandPresenceConfidence:.6,minTrackingConfidence:.5});
     const tr=await make('GPU').catch(()=>make('CPU'));
@@ -1113,11 +1123,20 @@ if('ResizeObserver' in window){const viewSizeObserver=new ResizeObserver(()=>res
 addEventListener('pagehide',stop);
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){lastTime=clock=performance.now();frames=slow=quick=0;}});
 film();
-// Warm the HTTP cache (download only, nothing is compiled) while the seal waits.
-addEventListener('load',()=>setTimeout(()=>{if(navigator.connection?.saveData)return;
+// Prepare the browser graphics and vision runtime before the seal is tapped.
+// This moves module/WASM startup work out of the camera-opening transition.
+const warmVisionCache=()=>{
+  if(navigator.connection?.saveData)return;
   const w=CDN+'@mediapipe/tasks-vision@0.10.14/';
-  [w+'vision_bundle.mjs',w+'wasm/vision_wasm_internal.js',w+'wasm/vision_wasm_internal.wasm',MODEL].forEach(u=>fetch(u,{priority:'low'}).then(r=>r.blob()).catch(()=>{}));
-},6000));
+  [w+'wasm/vision_wasm_internal.js',w+'wasm/vision_wasm_internal.wasm',MODEL]
+    .forEach(u=>fetch(u,{priority:'low'}).then(r=>r.blob()).catch(()=>{}));
+};
+const warmRuntime=()=>{setup().then(()=>getVisionFiles()).catch(()=>{});};
+addEventListener('load',()=>{
+  setTimeout(warmVisionCache,900);
+  if('requestIdleCallback' in window)requestIdleCallback(warmRuntime,{timeout:1800});
+  else setTimeout(warmRuntime,1400);
+});
 addEventListener('keydown',e=>{if(e.key==='Escape'&&stream)stop();if(e.key.toLowerCase()==='d')$('scw-diagnostics').hidden=!$('scw-diagnostics').hidden;});
 </script>
 </body>
