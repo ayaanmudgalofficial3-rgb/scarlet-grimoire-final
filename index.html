@@ -518,14 +518,23 @@ function glassStep(dt){
   gu.D.value=G.D;gu.press.value=G.mode==='idle'?G.press:0;
   return !!G.a||G.press>.01;
 }
+let segmentBusy=false;
 function segment(now){
-  seg.segmentForVideo(video,now,res=>{
-    const m=res.confidenceMasks[0],bg=m.getAsFloat32Array(),n=bg.length;
-    if(!maskBuf||maskBuf.length!==n){maskTex?.dispose();maskBuf=new Uint8Array(n);
-      maskTex=new THREE.DataTexture(maskBuf,m.width,m.height,THREE.RedFormat);maskTex.magFilter=maskTex.minFilter=THREE.LinearFilter;uni.mask.value=maskTex;}
-    for(let i=0;i<n;i++)maskBuf[i]=maskBuf[i]*.3+(1-bg[i])*255*.7;
-    maskTex.needsUpdate=true;uni.hasMask.value=1;
-  });
+  if(segmentBusy||!seg||!video)return;
+  segmentBusy=true;
+  try{
+    seg.segmentForVideo(video,now,res=>{
+      try{
+        const m=res.confidenceMasks?.[0];
+        if(!m)return;
+        const bg=m.getAsFloat32Array(),n=bg.length;
+        if(!maskBuf||maskBuf.length!==n){maskTex?.dispose();maskBuf=new Uint8Array(n);
+          maskTex=new THREE.DataTexture(maskBuf,m.width,m.height,THREE.RedFormat);maskTex.magFilter=maskTex.minFilter=THREE.LinearFilter;uni.mask.value=maskTex;}
+        for(let i=0;i<n;i++)maskBuf[i]=maskBuf[i]*.3+(1-bg[i])*255*.7;
+        maskTex.needsUpdate=true;uni.hasMask.value=1;
+      }finally{segmentBusy=false;res.close?.();}
+    });
+  }catch(e){segmentBusy=false;throw e;}
 }
 
 let setupPromise,visionFilesPromise;
@@ -637,7 +646,6 @@ async function start(){
     // Keep the selected original intro sequence intact; only begin it after
     // camera permission succeeds so the browser prompt is never delayed.
     const intro=leather?.intro();
-    loadBook();
     $('boot').textContent='Preparing camera and vision…';
     // Download/initialize graphics and vision resources while the original
     // leather awakening animation runs, instead of serially after it.
@@ -653,16 +661,24 @@ async function start(){
     if(id!==session){tr.close();return;}
     tracker=tr;
     $('diag').textContent='Loading realm segmentation…';
-    const mkSeg=delegate=>ImageSegmenter.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
-    setTimeout(()=>{if(id===session)mkSeg('GPU').catch(()=>mkSeg('CPU'))
-      .then(x=>{if(id!==session)return x.close();seg=x;$('diag').textContent='';})
-      .catch(e=>{$('diag').textContent='Realm unavailable: '+e.message;});},2500);
+    setTimeout(async()=>{
+      if(id!==session)return;
+      try{
+        const files=await getVisionFiles();
+        const mkSeg=delegate=>ImageSegmenter.createFromOptions(files,{baseOptions:{delegate,modelAssetPath:'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite'},runningMode:'VIDEO',outputConfidenceMasks:true,outputCategoryMask:false});
+        const x=await mkSeg('GPU').catch(()=>mkSeg('CPU'));
+        if(id!==session)x.close();else{seg=x;$('diag').textContent='';}
+      }catch(e){if(id===session)$('diag').textContent='Realm unavailable: '+e.message;}
+    },2500);
     vfc=false;if(video.requestVideoFrameCallback){const v=video,tick=()=>{if(id!==session)return;fresh=true;vfc=true;v.requestVideoFrameCallback(tick);};v.requestVideoFrameCallback(tick);}
     tex=new THREE.VideoTexture(video);uni.vid.value=tex;
     uni.asp.value=video.videoWidth/video.videoHeight;
     applyQuality();
     $('boot').textContent='';leather?leather.open():$('land').hidden=true;$('view').classList.add('on');$('err').textContent='';
     say('Camera live. Show your hands.');
+    // Build the decorative leather scene only after the camera pipeline is live.
+    // Its procedural canvas texture is CPU-heavy, so it must not compete with startup.
+    setTimeout(()=>{if(id===session)loadBook();},12000);
     lastTime=clock=performance.now();frames=0;lastVideo=-1;
     raf=requestAnimationFrame(loop);
   }catch(e){
@@ -887,7 +903,7 @@ async function grimoire(){
     const q=Math.min(2,[2400,1900,1400,1024,900][TIERS.indexOf(tier())]/Math.max(W,H)),cs=[0,1,2].map(()=>{const c=document.createElement('canvas');c.width=W*q;c.height=H*q;const x=c.getContext('2d');x.scale(q,q);return[c,x];});
     const [col,hgt,glow]=cs.map(c=>c[1]);
     col.fillStyle='#4a0610';col.fillRect(0,0,W,H);hgt.fillStyle='#808080';hgt.fillRect(0,0,W,H);glow.fillStyle='#000';glow.fillRect(0,0,W,H);
-    for(let i=0;i<W*H/22;i++){const x=Math.random()*W,y=Math.random()*H,r=.6+Math.random()*2.2,d=Math.random()<.5;
+    for(let i=0;i<W*H/48;i++){const x=Math.random()*W,y=Math.random()*H,r=.6+Math.random()*2.2,d=Math.random()<.5;
       col.fillStyle=d?'#1c000555':'#8a182438';hgt.fillStyle=d?'#3338':'#ccc6';for(const g of [col,hgt]){g.beginPath();g.ellipse(x,y,r*1.4,r,Math.random()*3,0,7);g.fill();}}
     for(let i=0;i<70;i++){let x=Math.random()*W,y=Math.random()*H,a=Math.random()*6.3;col.strokeStyle='#14000366';hgt.strokeStyle='#2229';
       for(const g of [col,hgt]){g.lineWidth=1.5;g.beginPath();g.moveTo(x,y);}
@@ -1009,7 +1025,7 @@ async function grimoire(){
 let book3d,filmPlaying=false;
 const QUALITY={ultra:[2,Math.min(devicePixelRatio,1.5),5],high:[1.5,1,5],balanced:[1.25,.8,4],performance:[1,.6,3],safe:[.75,.45,3]},TIERS=Object.keys(QUALITY);
 const DEVICE_CPU=navigator.hardwareConcurrency||4,DEVICE_RAM=navigator.deviceMemory||4,DEVICE_SAVE=!!navigator.connection?.saveData;
-let auto=DEVICE_SAVE?3:DEVICE_CPU>=10&&DEVICE_RAM>=8?0:DEVICE_CPU>=8&&DEVICE_RAM>=6?1:DEVICE_CPU>=6&&DEVICE_RAM>=4?2:3,slow=0,quick=0;
+let auto=DEVICE_SAVE?4:DEVICE_CPU>=12&&DEVICE_RAM>=16?2:3,slow=0,quick=0;
 function tier(){const v=$('quality').value;return v==='auto'?TIERS[auto]:v;}
 function applyQuality(){if(!uni)return;[,scale,oct]=QUALITY[tier()];uni.oct.value=oct;resize();}
 let bookP;const loadBook=()=>bookP??=grimoire().catch(e=>console.warn('Leather cover unavailable',e));
@@ -1063,7 +1079,6 @@ function film(){
   const clip=(name,book,key)=>{const v=document.createElement('video');v.className='clip';v.style.cssText='position:fixed;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';document.body.append(v);v.muted=true;v.playsInline=true;v.preload='auto';return{v,book,key};};
   const rip=clip('rip',[.3125,.05,.687,.951],1);
   rip.v.src=asset('rip.mp4');
-  rip.v.addEventListener('canplaythrough',()=>{if(!tearing)loadBook();},{once:true});setTimeout(()=>{if(!tearing)loadBook();},5000);
   let tapAt=0,timed=true;
   let ended=null,shown=-1,on=true,timer,holding=false,tearing=false,p=0;
     function draw(){
