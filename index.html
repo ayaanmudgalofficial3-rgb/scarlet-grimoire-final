@@ -619,9 +619,10 @@ async function start(){
   try{
     initAudio();
     if(!navigator.mediaDevices?.getUserMedia)throw new Error('Camera needs localhost or HTTPS.');
-    const phone=matchMedia('(pointer:coarse)').matches||matchMedia('(max-width:760px)').matches;
-    const strongMobile=phone&&DEVICE_CPU>=8&&DEVICE_RAM>=8&&!DEVICE_SAVE;
-    const constraints={audio:false,video:{facingMode:{ideal:'user'},width:{ideal:phone?(strongMobile?1080:720):1280},height:{ideal:phone?(strongMobile?1920:1280):720},frameRate:{ideal:phone?30:30}}};
+    // Let the browser select the camera's native/default capture mode.
+    // Do not impose desktop/mobile resolution or frame-rate caps: keep the
+    // device-selected camera quality and its natural orientation/aspect ratio.
+    const constraints={audio:false,video:{facingMode:{ideal:'user'}}};
     let s;
     try{s=await navigator.mediaDevices.getUserMedia(constraints);}
     catch(e){
